@@ -4,6 +4,7 @@ import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
 import { universityAddress } from "../../website/pages/publicInfo";
 import "./PublicLayout.css";
 import "./PublicPages.css";
+import "./PublicFooterTypography.css";
 
 const navItems = [["/", "Home"], ["/about", "About"], ["/services", "Services"], ["/contact", "Contact"]];
 const socialItems = [
