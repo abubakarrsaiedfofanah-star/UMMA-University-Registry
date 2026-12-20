@@ -5,20 +5,20 @@ begin;
 do $$
 begin
   if exists (select 1 from public.student_files group by student_id having count(*) > 1) then
-    raise exception 'Merge duplicate student files into one physical folder per student before applying migration 0010.';
+    raise exception 'Merge duplicate student files into one physical folder per student before applying migration 0011.';
   end if;
   if exists (select 1 from public.student_files group by upper(admission_no) having count(*) > 1) then
-    raise exception 'Resolve duplicate registration numbers before applying migration 0010.';
+    raise exception 'Resolve duplicate registration numbers before applying migration 0011.';
   end if;
   if exists (select 1 from public.student_files where student_status = 'PAST')
      or exists (select 1 from public.student_status_history where student_status = 'PAST') then
-    raise exception 'Review legacy PAST records and classify them as GRADUATED, WITHDRAWN or DISCONTINUED before migration 0010.';
+    raise exception 'Review legacy PAST records and classify them as GRADUATED, WITHDRAWN or DISCONTINUED before migration 0011.';
   end if;
   if exists (select 1 from public.student_files sf where sf.student_status in ('SUSPENDED','EXPELLED') and not exists (select 1 from public.student_status_history h where h.student_file_id = sf.id and h.student_status = sf.student_status)) then
-    raise exception 'Add dated history for current suspensions/expulsions before migration 0010.';
+    raise exception 'Add dated history for current suspensions/expulsions before migration 0011.';
   end if;
   if exists (select 1 from public.file_locations where position_number > 60) then
-    raise exception 'Reassign positions above 60 before applying migration 0010.';
+    raise exception 'Reassign positions above 60 before applying migration 0011.';
   end if;
   if exists (select 1 from public.cabinets group by cabinet_code having count(*) > 1) then
     raise exception 'Cabinet codes must be globally unique because they appear in location stickers.';

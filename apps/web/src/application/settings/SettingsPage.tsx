@@ -53,6 +53,7 @@ export function SettingsPage() {
   const [colours, setColours] = useState(initialColours);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
+  const [backendCheck, setBackendCheck] = useState<{ state: "idle" | "checking" | "connected" | "signed-out" | "unavailable" | "error"; detail: string }>({ state: "idle", detail: "Connection has not been checked in this session." });
   const [auditRows, setAuditRows] = useState<{ id: string; action: string; entity_type: string; entity_id: string | null; changed_fields: string[]; created_at: string; actor: string | null }[]>([]);
   const [auditFrom, setAuditFrom] = useState("");
   const [auditTo, setAuditTo] = useState("");
@@ -94,6 +95,29 @@ export function SettingsPage() {
       setCopied(value);
       window.setTimeout(() => setCopied(""), 1600);
     } catch { setMessage("Clipboard access is unavailable in this browser."); }
+  }
+
+  async function checkBackendConnection() {
+    if (!supabase) {
+      setBackendCheck({ state: "unavailable", detail: "Add VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY to apps/web/.env.local, then restart the web app." });
+      return;
+    }
+    setBackendCheck({ state: "checking", detail: "Checking Supabase authentication and the staff access RPC…" });
+    try {
+      const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
+      if (sessionError) throw sessionError;
+      if (!sessionData.session) {
+        setBackendCheck({ state: "signed-out", detail: "Supabase is configured, but no staff session is signed in. Sign in with an invited staff account to test the protected access RPC." });
+        return;
+      }
+      const { data, error } = await supabase.rpc("get_my_registry_access");
+      if (error) throw error;
+      const access = data && typeof data === "object" ? data as { roles?: unknown } : {};
+      const roleCount = Array.isArray(access.roles) ? access.roles.length : 0;
+      setBackendCheck({ state: "connected", detail: roleCount ? `Supabase and the protected staff access RPC responded successfully (${roleCount} role${roleCount === 1 ? "" : "s"} assigned). Registry record workflows are still not connected.` : "Supabase and the protected access RPC responded, but this account has no active Registry role. No record access is available." });
+    } catch {
+      setBackendCheck({ state: "error", detail: "The protected access check failed. Confirm the project URL/key, applied access migrations, staff invitation, and network connection. No Registry record data was requested." });
+    }
   }
 
   async function saveColours() {
@@ -159,7 +183,7 @@ export function SettingsPage() {
   }
   return <section className="registry-page" aria-labelledby="page-title">
     <div className="registry-heading"><h1 id="page-title">System settings</h1></div>
-    <section className="role-panel connection-readiness" aria-labelledby="connection-title"><h2 id="connection-title">Data and recovery readiness</h2>{isDemo ? <p className="inline-error">Demo data is stored in this browser. It is not shared, scheduled, or approved for real student records.</p> : supabase ? <p className="inline-error">Supabase authentication is configured, but student, file, location, and movement data workflows still require reviewed Registry RPCs. Do not enter real records yet.</p> : <p className="inline-error">No Supabase project is configured. The secure shared Registry database is unavailable.</p>}<ul className="readiness-list"><li>Student exports have a separate role permission; audit records are append-only in the database migration.</li><li>Core Registry tables remain locked from direct browser access until reviewed server-side policies are installed.</li><li>Multi-factor authentication and public borrower email/phone verification still require a configured Supabase project and delivery service.</li><li>Production backup scheduling and restore testing must be configured in the university database project.</li></ul></section>
+    <section className="role-panel connection-readiness" aria-labelledby="connection-title"><h2 id="connection-title">Backend connection</h2>{isDemo ? <p className="inline-error">Demo data is stored in this browser. It is not shared, scheduled, or approved for real student records.</p> : supabase ? <p className="inline-error">Supabase client configuration is present. This does not mean Registry records are connected: student, file, location, borrowing, and request workflows still require reviewed server-side operations.</p> : <p className="inline-error">No Supabase project is configured. The secure shared Registry database is unavailable.</p>}<div className="backend-check-row"><button className="secondary-action" type="button" onClick={() => void checkBackendConnection()} disabled={backendCheck.state === "checking" || isDemo}>{backendCheck.state === "checking" ? "Checking…" : "Test secure connection"}</button><p className={`backend-check-result backend-check-${backendCheck.state}`} role="status" aria-live="polite">{backendCheck.detail}</p></div><ul className="readiness-list"><li>Student exports have a separate role permission; audit records are append-only in the database migration.</li><li>Core Registry tables remain locked from direct browser access until reviewed server-side operations are installed.</li><li>Public borrower signing and WhatsApp delivery need a server-side, expiring-token flow and a configured delivery provider.</li><li>Production backup scheduling and restore testing must be configured in the university database project.</li></ul></section>
     <section className="registry-form settings-panel" aria-labelledby="colour-title">
       <div><h2 id="colour-title">Folder colours</h2><p className="generated-code">Choose the reference colour for each school folder. Updates are logged for staff accounts.</p></div>
       <div className="settings-colours">{schools.map(([code, name]) => <label key={code}>{name}<select value={colours[code]} onChange={(event) => setColours((current) => ({ ...current, [code]: event.target.value }))}>{palette.map((colour) => <option key={colour}>{colour}</option>)}</select></label>)}</div>

@@ -21,6 +21,8 @@
 .backup-panel{position:relative}
 .role-guide>summary{cursor:pointer;color:#132e57;font-size:18px;font-weight:800}.role-guide-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin-top:15px}.role-guide-grid article{padding:12px;border:1px solid #e2eaf2;border-radius:9px;background:#f8fafc}.role-guide-grid h3{margin:0;color:#17345b;font-size:13px}.role-guide-grid ul{display:grid;gap:7px;margin:9px 0 0;padding-left:18px;color:#526781;font-size:12px;line-height:1.45}
 .connection-readiness{border-color:#e7d9b2;background:#fffcf4}.connection-readiness h2{margin:0 0 8px;color:#17345b}.connection-readiness .inline-error{margin:0}.readiness-list{display:grid;gap:6px;margin:10px 0 0;padding-left:20px;color:#526781;font-size:12px;line-height:1.5}
+.backend-check-row{display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin-top:12px}.backend-check-result{flex:1 1 280px;margin:0;font-size:13px;line-height:1.5}.backend-check-connected{color:#176c43!important}.backend-check-error,.backend-check-unavailable{color:#a13228!important}.backend-check-signed-out{color:#805b0d!important}.backend-check-row .secondary-action{flex:0 0 auto}
+@media(max-width:520px){.backend-check-row{align-items:stretch;flex-direction:column}.backend-check-row .secondary-action{width:100%}}
 .condition-panel,
 .file-timeline {
   display: grid;

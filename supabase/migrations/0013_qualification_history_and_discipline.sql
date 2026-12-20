@@ -5,7 +5,7 @@ do $$
 begin
   if exists (select 1 from public.student_disciplinary_events where action = 'SUSPENDED' and suspension_semesters > 3)
      or exists (select 1 from public.student_status_history where student_status = 'SUSPENDED' and suspension_semesters > 3) then
-    raise exception 'Review suspension records longer than three semesters before applying migration 0012.';
+    raise exception 'Review suspension records longer than three semesters before applying migration 0013.';
   end if;
 end
 $$;
