@@ -1,0 +1,11 @@
+{
+  "name": "umma-registry-platform",
+  "private": true,
+  "version": "0.1.0",
+  "workspaces": ["apps/web", "apps/mobile", "packages/shared"],
+  "scripts": {
+    "dev": "npm run dev --workspace @umma/web",
+    "build": "npm run build --workspace @umma/web",
+    "typecheck": "npm run typecheck --workspace @umma/web"
+  }
+}

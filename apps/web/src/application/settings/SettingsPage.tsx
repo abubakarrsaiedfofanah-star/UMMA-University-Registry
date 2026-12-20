@@ -1,0 +1,179 @@
+import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from "react";
+import { useAuth } from "../../services/auth/useAuth";
+import { supabase } from "../../services/supabase/client";
+import { useRegistryDemo } from "../shared/RegistryDemoContext";
+import "../shared/RegistryPages.css";
+
+const codeRows = [
+  ["School", "S + letters", "SBIT"], ["Programme", "Short programme code", "BSIT"], ["Level", "1â€“3 letters", "B / D / C / PGD / M / P"],
+  ["Intake", "MMM-MMM + YY", "SEP-DEC26"], ["Registration number", "University assigned · globally unique", "00065166"],
+  ["Student ID", "Permanent person identifier", "STU-[unique ID]"], ["Physical file / barcode", "UMF + serial", "UMF-000001"],
+  ["Volume", "V + number", "V2"], ["Part", "Aâ€“F", "A / B / C / D / E / F"], ["Form", "F + number", "F4"],
+  ["Cabinet", "C + 2 digits · shared schools", "C01"], ["Section", "01-06 · 60 files each", "S02"], ["Position", "001-060", "P041"],
+  ["Location", "Cnn-Snn-Pnnn", "C03-S02-P041"], ["Out-card", "OUT-[File ID]", "OUT-UMF-000001"],
+  ["Movement ID", "MV-YYYY-nnnnn", "MV-2027-00041"], ["Register entry", "[Register]-YYYY-nnn", "MFL-2027-003"],
+];
+const schools = [
+  ["SBIT", "School of Business and Technology"],
+  ["SESS", "School of Education and Social Sciences"],
+  ["SONAM", "School of Nursing"],
+  ["SLS", "School of Law"],
+  ["SSIS", "School of Sharia"],
+] as const;
+const initialColours: Record<string, string> = { SBIT: "Blue", SESS: "Yellow", SONAM: "Green", SLS: "Grey", SSIS: "Orange" };
+const schoolColors = [["SBIT", "JAN-APR", "Red"], ["SESS", "SEP-DEC", "Purple"], ["SONAM", "MAY-AUG", "White"], ["SLS", "â€”", "â€”"], ["SSIS", "â€”", "â€”"]];
+const palette = ["Blue", "Green", "Yellow", "Orange", "Grey", "Red", "Purple", "White"];
+const statuses = ["FILE: ACTIVE", "FILE: OUT", "FILE: INCOMPLETE", "FILE: MISSING", "FILE: CLOSED", "FILE: RECONSTRUCTED", "FILE: TRANSFERRED", "ACADEMIC: CURRENT", "ACADEMIC: GRADUATED", "ACADEMIC: DEFERRED", "ACADEMIC: WITHDRAWN", "ACADEMIC: DISCONTINUED", "DISCIPLINARY: SUSPENDED", "DISCIPLINARY: EXPELLED", "SCAN: NOT-SCANNED", "SCAN: SCANNED", "SCAN: VERIFIED"];
+
+function base64Bytes(bytes: Uint8Array) { let binary = ""; for (let index = 0; index < bytes.length; index += 0x8000) binary += String.fromCharCode(...bytes.subarray(index, index + 0x8000)); return btoa(binary); }
+function bytesFromBase64(value: string) { return Uint8Array.from(atob(value), (character) => character.charCodeAt(0)); }
+async function deriveBackupKey(password: string, salt: Uint8Array) {
+  const material = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveKey"]);
+  return crypto.subtle.deriveKey({ name: "PBKDF2", salt: salt.buffer as ArrayBuffer, iterations: 310000, hash: "SHA-256" }, material, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+}
+async function encryptBackup(value: unknown, password: string) {
+  const salt = crypto.getRandomValues(new Uint8Array(16)); const iv = crypto.getRandomValues(new Uint8Array(12)); const key = await deriveBackupKey(password, salt);
+  const ciphertext = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, new TextEncoder().encode(JSON.stringify(value)));
+  return JSON.stringify({ product: "UMMA Registry encrypted backup", formatVersion: 1, kdf: "PBKDF2-SHA-256", iterations: 310000, cipher: "AES-256-GCM", salt: base64Bytes(salt), iv: base64Bytes(iv), ciphertext: base64Bytes(new Uint8Array(ciphertext)) }, null, 2);
+}
+async function decryptBackup(value: unknown, password: string) {
+  if (!value || typeof value !== "object") throw new Error("Invalid encrypted backup.");
+  const envelope = value as Record<string, unknown>;
+  if (envelope.product !== "UMMA Registry encrypted backup" || envelope.formatVersion !== 1 || envelope.kdf !== "PBKDF2-SHA-256" || envelope.cipher !== "AES-256-GCM" || typeof envelope.salt !== "string" || typeof envelope.iv !== "string" || typeof envelope.ciphertext !== "string") throw new Error("This is not a supported encrypted Registry backup.");
+  const key = await deriveBackupKey(password, bytesFromBase64(envelope.salt));
+  const plaintext = await crypto.subtle.decrypt({ name: "AES-GCM", iv: bytesFromBase64(envelope.iv) }, key, bytesFromBase64(envelope.ciphertext));
+  return JSON.parse(new TextDecoder().decode(plaintext)) as unknown;
+}
+
+export function SettingsPage() {
+  const { isDemo } = useAuth();
+  const { createDemoBackup, restoreDemoBackup } = useRegistryDemo();
+  const backupInput = useRef<HTMLInputElement>(null);
+  const [copied, setCopied] = useState("");
+  const [colours, setColours] = useState(initialColours);
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState("");
+  const [auditRows, setAuditRows] = useState<{ id: string; action: string; entity_type: string; entity_id: string | null; changed_fields: string[]; created_at: string; actor: string | null }[]>([]);
+  const [auditFrom, setAuditFrom] = useState("");
+  const [auditTo, setAuditTo] = useState("");
+  const [backupRequestedAt, setBackupRequestedAt] = useState(() => { try { return localStorage.getItem("umma-registry-demo-backup-requested-at") ?? ""; } catch { return ""; } });
+  const [backupOperation, setBackupOperation] = useState<"EXPORT" | "RESTORE" | null>(null);
+  const [backupPassword, setBackupPassword] = useState("");
+  const [backupPasswordConfirm, setBackupPasswordConfirm] = useState("");
+  const [restoreFile, setRestoreFile] = useState<File | null>(null);
+  const filteredAudit = useMemo(() => auditRows.filter((row) => {
+    const date = row.created_at.slice(0, 10);
+    return (!auditFrom || date >= auditFrom) && (!auditTo || date <= auditTo);
+  }), [auditRows, auditFrom, auditTo]);
+
+  useEffect(() => {
+    let live = true;
+    async function load() {
+      if (isDemo) {
+        try {
+          const saved = localStorage.getItem("umma-registry-demo-folder-colours");
+          if (saved && live) setColours({ ...initialColours, ...JSON.parse(saved) as Record<string, string> });
+        } catch { /* Ignore invalid local demo preferences. */ }
+      } else if (supabase) {
+        const [{ data, error }, { data: auditData }] = await Promise.all([supabase.rpc("get_registry_settings"), supabase.rpc("get_registry_audit", { p_limit: 100 })]);
+        if (!live) return;
+        if (error) setMessage("Settings could not be loaded. Confirm the access migration has been applied.");
+        else if (data && typeof data === "object" && "folder_colours" in data) {
+          setColours({ ...initialColours, ...(data as { folder_colours: Record<string, string> }).folder_colours });
+        }
+        if (Array.isArray(auditData)) setAuditRows(auditData as typeof auditRows);
+      }
+    }
+    void load();
+    return () => { live = false; };
+  }, [isDemo]);
+
+  async function copy(value: string) {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopied(value);
+      window.setTimeout(() => setCopied(""), 1600);
+    } catch { setMessage("Clipboard access is unavailable in this browser."); }
+  }
+
+  async function saveColours() {
+    setSaving(true); setMessage("");
+    if (isDemo) {
+      localStorage.setItem("umma-registry-demo-folder-colours", JSON.stringify(colours));
+      setMessage("Saved for this demo browser.");
+    } else if (!supabase) {
+      setMessage("Connect the registry database to save settings.");
+    } else {
+      const { error } = await supabase.rpc("save_registry_setting", { p_key: "folder_colours", p_value: colours });
+      setMessage(error ? "Save failed. Your changes were not applied." : "Folder colours saved.");
+    }
+    setSaving(false);
+  }
+
+
+  function downloadBackup(encrypted: string) {
+    const backup = createDemoBackup();
+    if (!backup) { setMessage("Your account cannot export a Registry backup."); return; }
+    const blob = new Blob([encrypted], { type: "application/json" });
+    const url = URL.createObjectURL(blob); const link = document.createElement("a");
+    link.href = url; link.download = `umma-registry-backup-${new Date().toISOString().slice(0, 10)}.json`; link.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    const requestedAt = new Date().toISOString(); setBackupRequestedAt(requestedAt);
+    try { localStorage.setItem("umma-registry-demo-backup-requested-at", requestedAt); } catch { /* The download still succeeded even if this browser cannot save its indicator. */ }
+    setMessage("Encrypted demo backup downloaded. Keep the passphrase separate; it cannot be recovered.");
+  }
+
+  function exportAudit() {
+    if (!filteredAudit.length) { setMessage("No loaded audit rows match those dates."); return; }
+    const safeCell = (value: string) => {
+      const safe = /^[\s]*[=+\-@]/.test(value) ? `'${value}` : value;
+      return `"${safe.replace(/"/g, '""')}"`;
+    };
+    const csv = [["Date and time", "Staff member", "Action", "Record type", "Record reference", "Changed fields"], ...filteredAudit.map((row) => [row.created_at, row.actor ?? "System", row.action, row.entity_type, row.entity_id ?? "", row.changed_fields.join("; ")])].map((line) => line.map(safeCell).join(",")).join("\r\n");
+    const url = URL.createObjectURL(new Blob([`\uFEFF${csv}`], { type: "text/csv;charset=utf-8" }));
+    const link = document.createElement("a"); link.href = url; link.download = `umma-registry-audit-${auditFrom || "start"}-to-${auditTo || "latest"}.csv`; link.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    setMessage(`Exported ${filteredAudit.length} authorised audit rows. Only the latest 100 rows are currently loaded.`);
+  }
+  function uploadBackup(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0]; event.target.value = ""; if (!file) return;
+    if (file.size > 25_000_000) { setMessage("Backup exceeds the 25 MB limit."); return; }
+    setRestoreFile(file); setBackupPassword(""); setBackupPasswordConfirm(""); setBackupOperation("RESTORE");
+  }
+  async function completeBackupOperation(event: FormEvent) {
+    event.preventDefault();
+    if (backupPassword.length < 14) { setMessage("Use a backup passphrase with at least 14 characters."); return; }
+    if (backupOperation === "EXPORT") {
+      if (backupPassword !== backupPasswordConfirm) { setMessage("The passphrases do not match."); return; }
+      try { const backup = createDemoBackup(); if (!backup) { setMessage("Your account cannot export a Registry backup."); return; } downloadBackup(await encryptBackup(backup, backupPassword)); setBackupOperation(null); setBackupPassword(""); setBackupPasswordConfirm(""); }
+      catch { setMessage("Could not encrypt this backup. No file was downloaded."); }
+      return;
+    }
+    if (!restoreFile) return;
+    try {
+      const encrypted: unknown = JSON.parse(await restoreFile.text());
+      const parsed = await decryptBackup(encrypted, backupPassword);
+      if (!window.confirm("Restore this encrypted backup over the current demo data in this browser?")) return;
+      const error = restoreDemoBackup(parsed); setMessage(error ?? "Encrypted backup restored."); setBackupOperation(null); setBackupPassword(""); setBackupPasswordConfirm(""); setRestoreFile(null);
+    } catch { setMessage("Could not decrypt this backup. Check the file and passphrase; existing records were not changed."); }
+  }
+  return <section className="registry-page" aria-labelledby="page-title">
+    <div className="registry-heading"><h1 id="page-title">System settings</h1></div>
+    <section className="role-panel connection-readiness" aria-labelledby="connection-title"><h2 id="connection-title">Data and recovery readiness</h2>{isDemo ? <p className="inline-error">Demo data is stored in this browser. It is not shared, scheduled, or approved for real student records.</p> : supabase ? <p className="inline-error">Supabase authentication is configured, but student, file, location, and movement data workflows still require reviewed Registry RPCs. Do not enter real records yet.</p> : <p className="inline-error">No Supabase project is configured. The secure shared Registry database is unavailable.</p>}<ul className="readiness-list"><li>Student exports have a separate role permission; audit records are append-only in the database migration.</li><li>Core Registry tables remain locked from direct browser access until reviewed server-side policies are installed.</li><li>Multi-factor authentication and public borrower email/phone verification still require a configured Supabase project and delivery service.</li><li>Production backup scheduling and restore testing must be configured in the university database project.</li></ul></section>
+    <section className="registry-form settings-panel" aria-labelledby="colour-title">
+      <div><h2 id="colour-title">Folder colours</h2><p className="generated-code">Choose the reference colour for each school folder. Updates are logged for staff accounts.</p></div>
+      <div className="settings-colours">{schools.map(([code, name]) => <label key={code}>{name}<select value={colours[code]} onChange={(event) => setColours((current) => ({ ...current, [code]: event.target.value }))}>{palette.map((colour) => <option key={colour}>{colour}</option>)}</select></label>)}</div>
+      <div className="registry-actions"><button className="primary-action" type="button" onClick={() => void saveColours()} disabled={saving}>{saving ? "Savingâ€¦" : "Save folder colours"}</button></div>
+    </section>
+    <section className="role-panel backup-health" aria-labelledby="backup-health-title"><h2 id="backup-health-title">Backup health</h2>{isDemo ? <p>Demo only · no scheduled backup. {backupRequestedAt ? `Last download requested in this browser: ${new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(new Date(backupRequestedAt))}.` : "No backup download recorded in this browser."} {(!backupRequestedAt || Date.now() - new Date(backupRequestedAt).getTime() > 30 * 24 * 60 * 60 * 1000) ? "Reminder: download an encrypted backup after major changes and at least monthly." : "Keep the encrypted file secure and store its passphrase separately."}</p> : supabase ? <p>Not verified · the database is connected, but this portal has no backup health endpoint. Confirm scheduled backups and restore drills in the university database project.</p> : <p>Unavailable · no shared database is configured.</p>}</section>
+    {isDemo && <section className="registry-form settings-panel backup-panel" aria-labelledby="backup-title"><div><h2 id="backup-title">Demo backup and recovery</h2><p className="generated-code">Download or restore a passphrase-encrypted archive of demo records. Encryption is local to this browser; store its passphrase separately.</p></div><div className="registry-actions"><button className="secondary-action" type="button" onClick={() => { setBackupPassword(""); setBackupPasswordConfirm(""); setBackupOperation("EXPORT"); }}>Download encrypted backup</button><button className="secondary-action" type="button" onClick={() => backupInput.current?.click()}>Restore encrypted backup</button><input ref={backupInput} className="backup-file-input" type="file" accept="application/json,.json" onChange={uploadBackup} /></div></section>}{backupOperation && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setBackupOperation(null); }}><form className="registry-modal backup-password-modal" role="dialog" aria-modal="true" aria-labelledby="backup-password-title" onSubmit={(event) => void completeBackupOperation(event)}><button className="modal-close" type="button" aria-label="Close" onClick={() => setBackupOperation(null)}>×</button><h2 id="backup-password-title">{backupOperation === "EXPORT" ? "Encrypt backup" : "Unlock backup"}</h2><p>Use at least 14 characters. Keep this passphrase separate from the backup file.</p><label>Backup passphrase<input required minLength={14} type="password" autoComplete="new-password" value={backupPassword} onChange={(event) => setBackupPassword(event.target.value)} /></label>{backupOperation === "EXPORT" && <label>Confirm passphrase<input required minLength={14} type="password" autoComplete="new-password" value={backupPasswordConfirm} onChange={(event) => setBackupPasswordConfirm(event.target.value)} /></label>}<div className="registry-actions"><button className="primary-action" type="submit">{backupOperation === "EXPORT" ? "Encrypt and download" : "Decrypt and restore"}</button><button className="secondary-action" type="button" onClick={() => setBackupOperation(null)}>Cancel</button></div></form></div>}
+    <div className="registry-table-wrap"><table className="registry-table"><thead><tr><th>Code</th><th>Format</th><th>Example</th><th>Action</th></tr></thead><tbody>
+      {codeRows.map(([name, format, example]) => <tr key={name}><td>{name}</td><td>{format}</td><td><code>{example}</code></td><td><button className="table-button" type="button" onClick={() => void copy(example)}>Copy</button></td></tr>)}
+    </tbody></table></div>
+    <div className="registry-table-wrap"><table className="registry-table"><thead><tr><th>School</th><th>Folder colour</th><th>Intake</th><th>Sticker colour</th></tr></thead><tbody>{schoolColors.map(([school, intake, sticker]) => <tr key={school}><td>{schools.find(([code]) => code === school)?.[1]}</td><td>{colours[school]}</td><td>{intake}</td><td>{sticker}</td></tr>)}</tbody></table></div>
+    {!isDemo && <section className="settings-audit"><header><h2>Recent system activity</h2><span>Latest {auditRows.length} changes · field names only</span></header><div className="registry-toolbar"><label>From<input type="date" value={auditFrom} onChange={(event) => setAuditFrom(event.target.value)} /></label><label>To<input type="date" value={auditTo} onChange={(event) => setAuditTo(event.target.value)} /></label><button className="secondary-action" type="button" onClick={exportAudit} disabled={!filteredAudit.length}>Export filtered CSV</button><span>{filteredAudit.length} rows · latest 100 loaded</span></div><div className="registry-table-wrap"><table className="registry-table"><thead><tr><th>Date and time</th><th>Staff member</th><th>Action</th><th>Record</th><th>Changed fields</th></tr></thead><tbody>{filteredAudit.map((row) => <tr key={row.id}><td>{new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(new Date(row.created_at))}</td><td>{row.actor ?? "System"}</td><td>{row.action}</td><td>{row.entity_type}{row.entity_id ? ` · ${row.entity_id.slice(0, 8)}` : ""}</td><td>{row.changed_fields.join(", ") || "—"}</td></tr>)}</tbody></table>{filteredAudit.length === 0 && <p className="empty-state">No activity recorded for this date range, or audit access is not configured.</p>}</div></section>}
+    <div className="status-list" aria-label="Registry status codes">{statuses.map((status) => <button key={status} className="status-pill status-select" type="button" onClick={() => void copy(status)}>{status}</button>)}</div>
+    {copied && <p className="inline-success" role="status">Copied {copied}</p>}
+    {message && <p className={message.toLowerCase().includes("failed") || message.toLowerCase().includes("could not") ? "inline-error" : "inline-success"} role="status">{message}</p>}
+  </section>;
+}

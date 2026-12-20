@@ -1,0 +1,227 @@
+/* Shared finishing pass for staff and public pages. Keep controls comfortable
+   to tap and layouts predictable on narrow screens. */
+:where(.app-shell, .app-content, .app-page, .registry-page, .registry-form, .registry-toolbar) {
+  min-width: 0;
+}
+
+:where(button, a, input, select, textarea) {
+  -webkit-tap-highlight-color: transparent;
+}
+
+:where(button, a, input, select, textarea):focus-visible {
+  outline: 3px solid #d5ad52;
+  outline-offset: 2px;
+}
+
+.app-page {
+  overflow-wrap: anywhere;
+}
+
+.registry-heading {
+  min-width: 0;
+}
+
+.registry-heading h1 {
+  font-size: clamp(25px, 3.3vw, 32px);
+  line-height: 1.16;
+  letter-spacing: -.025em;
+}
+
+.registry-actions > *,
+.table-actions > *,
+.file-request-actions > * {
+  touch-action: manipulation;
+}
+
+.primary-action,
+.secondary-action,
+.table-button {
+  min-height: 44px;
+  transition: color .16s ease, background-color .16s ease, border-color .16s ease, box-shadow .16s ease, transform .16s ease;
+}
+
+.primary-action:hover:not(:disabled) {
+  border-color: #244879;
+  background: #244879;
+  box-shadow: 0 5px 14px #132e5720;
+}
+
+.secondary-action:hover:not(:disabled),
+.table-button:hover:not(:disabled) {
+  border-color: #9aabc0;
+  background: #f5f8fc;
+}
+
+.registry-form input,
+.registry-form select,
+.registry-search input,
+.filter-label select,
+.file-request-actions select,
+.request-note-label textarea {
+  min-height: 44px;
+}
+
+.registry-table-wrap {
+  max-width: 100%;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-x: contain;
+  scrollbar-gutter: stable;
+}
+
+.registry-table th {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+}
+
+.registry-table tbody tr:focus-within {
+  background: #f6f9fd;
+}
+
+.file-request-card {
+  min-width: 0;
+  box-shadow: 0 2px 8px #132e5706;
+  transition: border-color .16s ease, box-shadow .16s ease;
+}
+
+.file-request-card:focus-within {
+  border-color: #9aabc0;
+  box-shadow: 0 8px 24px #132e5710;
+}
+
+.file-request-details > div {
+  min-width: min(100%, 150px);
+  overflow-wrap: anywhere;
+}
+
+.request-signing-box > * {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.modal-backdrop {
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+}
+
+.registry-modal {
+  max-height: min(90vh, 900px);
+  max-height: min(90dvh, 900px);
+  overscroll-behavior: contain;
+}
+
+.sidebar.menu-open nav a,
+.sidebar .signout,
+.menu-toggle {
+  touch-action: manipulation;
+}
+
+@media (max-width: 720px) {
+  .registry-heading {
+    gap: 12px;
+  }
+
+  .registry-actions {
+    width: 100%;
+  }
+
+  .registry-actions > * {
+    min-height: 46px;
+  }
+
+  .registry-toolbar {
+    width: 100%;
+  }
+
+  .registry-search,
+  .filter-label {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .file-request-head {
+    gap: 8px;
+  }
+
+  .file-request-details {
+    gap: 12px 20px;
+  }
+
+  .file-request-actions {
+    align-items: stretch;
+  }
+
+  .file-request-actions > label {
+    flex: 1 1 180px;
+  }
+
+  .file-request-actions .primary-action,
+  .file-request-actions .secondary-action {
+    flex: 1 1 100%;
+    width: 100%;
+  }
+
+  .request-signing-box {
+    align-items: flex-start;
+  }
+
+  .dashboard-loan-row {
+    min-width: 0;
+  }
+}
+
+@media (max-width: 520px) {
+  .app-page {
+    padding-inline: 14px;
+  }
+
+  .registry-form {
+    gap: 13px;
+    padding: 14px;
+  }
+
+  .registry-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .registry-stat {
+    min-width: 0;
+  }
+
+  .registry-stat span {
+    line-height: 1.35;
+  }
+
+  .file-request-card {
+    padding: 14px;
+  }
+
+  .file-request-details {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .file-request-actions .primary-action,
+  .file-request-actions .secondary-action {
+    margin-left: 0;
+  }
+
+  .registry-modal {
+    width: 100%;
+    padding: 18px 15px;
+  }
+
+  .dashboard-status-cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    scroll-behavior: auto !important;
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important;
+  }
+}

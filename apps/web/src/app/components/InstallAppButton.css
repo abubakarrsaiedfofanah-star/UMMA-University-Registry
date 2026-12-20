@@ -1,0 +1,13 @@
+.install-app-button{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:38px;padding:8px 12px;border:1px solid #b8e895;border-radius:8px;background:#eaf5e5;color:#17472e;font-size:13px;font-weight:750;white-space:nowrap;cursor:pointer;touch-action:manipulation;transition:background .16s,border-color .16s,transform .16s}
+.install-app-button:hover:not(:disabled){transform:translateY(-1px);border-color:#70bd58;background:#dff0d6}
+.install-app-button:focus-visible,.install-help-dialog button:focus-visible{outline:3px solid #d5ad52;outline-offset:2px}
+.install-app-button:disabled{opacity:.78;cursor:default}
+.install-help-backdrop{position:fixed;z-index:100;inset:0;display:grid;place-items:center;padding:20px;background:#071a2dcc;backdrop-filter:blur(5px)}
+.install-help-dialog{position:relative;width:min(100%,440px);padding:30px;border:1px solid #d9e3ee;border-radius:16px;background:#fff;color:#26364d;box-shadow:0 24px 80px #061a35a6}
+.install-help-close{position:absolute;top:13px;right:13px;display:grid;width:36px;height:36px;place-items:center;border:0;border-radius:8px;background:#f0f4f8;color:#34445d;cursor:pointer}
+.install-help-icon{display:grid;width:44px;height:44px;place-items:center;border-radius:12px;background:#e9f4e4;color:#145735}
+.install-help-dialog h2{margin:18px 0 8px;color:#132e57;font-size:24px}
+.install-help-dialog p{margin:0;color:#40536d;font-size:14px;line-height:1.65}
+.install-help-dialog .install-help-note{margin-top:14px;color:#66758b;font-size:12px}
+.install-help-done{width:100%;min-height:44px;margin-top:20px;border:0;border-radius:8px;background:#132e57;color:#fff;font:inherit;font-weight:750;cursor:pointer}
+@media(max-width:520px){.install-help-dialog{padding:25px 21px}.install-app-button{min-height:42px}}

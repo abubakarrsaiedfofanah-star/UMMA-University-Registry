@@ -1,0 +1,13 @@
+node_modules
+dist
+.expo
+.env
+.env.*
+!.env.example
+.DS_Store
+coverage
+
+.edge-demo-profile/
+demo-login-check.png
+
+*.tsbuildinfo
