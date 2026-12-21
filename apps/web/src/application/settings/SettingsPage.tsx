@@ -49,6 +49,7 @@ export function SettingsPage() {
   const { isDemo } = useAuth();
   const { createDemoBackup, restoreDemoBackup } = useRegistryDemo();
   const backupInput = useRef<HTMLInputElement>(null);
+  const verifyInput = useRef<HTMLInputElement>(null);
   const [copied, setCopied] = useState("");
   const [colours, setColours] = useState(initialColours);
   const [saving, setSaving] = useState(false);
@@ -58,7 +59,8 @@ export function SettingsPage() {
   const [auditFrom, setAuditFrom] = useState("");
   const [auditTo, setAuditTo] = useState("");
   const [backupRequestedAt, setBackupRequestedAt] = useState(() => { try { return localStorage.getItem("umma-registry-demo-backup-requested-at") ?? ""; } catch { return ""; } });
-  const [backupOperation, setBackupOperation] = useState<"EXPORT" | "RESTORE" | null>(null);
+  const [backupVerifiedAt, setBackupVerifiedAt] = useState(() => { try { return localStorage.getItem("umma-registry-demo-backup-verified-at") ?? ""; } catch { return ""; } });
+  const [backupOperation, setBackupOperation] = useState<"EXPORT" | "RESTORE" | "VERIFY" | null>(null);
   const [backupPassword, setBackupPassword] = useState("");
   const [backupPasswordConfirm, setBackupPasswordConfirm] = useState("");
   const [restoreFile, setRestoreFile] = useState<File | null>(null);
@@ -159,10 +161,10 @@ export function SettingsPage() {
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
     setMessage(`Exported ${filteredAudit.length} authorised audit rows. Only the latest 100 rows are currently loaded.`);
   }
-  function uploadBackup(event: ChangeEvent<HTMLInputElement>) {
+  function uploadBackup(event: ChangeEvent<HTMLInputElement>, operation: "RESTORE" | "VERIFY" = "RESTORE") {
     const file = event.target.files?.[0]; event.target.value = ""; if (!file) return;
     if (file.size > 25_000_000) { setMessage("Backup exceeds the 25 MB limit."); return; }
-    setRestoreFile(file); setBackupPassword(""); setBackupPasswordConfirm(""); setBackupOperation("RESTORE");
+    setRestoreFile(file); setBackupPassword(""); setBackupPasswordConfirm(""); setBackupOperation(operation);
   }
   async function completeBackupOperation(event: FormEvent) {
     event.preventDefault();
@@ -177,6 +179,24 @@ export function SettingsPage() {
     try {
       const encrypted: unknown = JSON.parse(await restoreFile.text());
       const parsed = await decryptBackup(encrypted, backupPassword);
+      if (backupOperation === "VERIFY") {
+        if (!parsed || typeof parsed !== "object") throw new Error("Invalid backup payload.");
+        const archive = parsed as Record<string, unknown>;
+        const collections = ["files", "movements", "requests", "cabinets", "importBatches"];
+        if (archive.product !== "UMMA Registry" || archive.formatVersion !== 1 || collections.some((key) => !Array.isArray(archive[key]))) throw new Error("Invalid Registry archive format.");
+        const files = archive.files as Record<string, unknown>[];
+        const fileIds = new Set<string>(); const registrationNos = new Set<string>();
+        for (const file of files) {
+          if (!file || typeof file.fileNo !== "string" || typeof file.admissionNo !== "string" || typeof file.studentName !== "string") throw new Error("Invalid file record.");
+          const fileId = file.fileNo.toUpperCase(); const registration = file.admissionNo.toUpperCase();
+          if (fileIds.has(fileId) || registrationNos.has(registration)) throw new Error("Duplicate file ID or current registration number.");
+          fileIds.add(fileId); registrationNos.add(registration);
+        }
+        const verifiedAt = new Date().toISOString(); setBackupVerifiedAt(verifiedAt);
+        try { localStorage.setItem("umma-registry-demo-backup-verified-at", verifiedAt); } catch { /* Verification still succeeded in memory. */ }
+        setMessage(`Backup verified: ${files.length} file records, ${archive.movements instanceof Array ? archive.movements.length : 0} movements, ${archive.requests instanceof Array ? archive.requests.length : 0} requests. No data was changed.`);
+        setBackupOperation(null); setBackupPassword(""); setRestoreFile(null); return;
+      }
       if (!window.confirm("Restore this encrypted backup over the current demo data in this browser?")) return;
       const error = restoreDemoBackup(parsed); setMessage(error ?? "Encrypted backup restored."); setBackupOperation(null); setBackupPassword(""); setBackupPasswordConfirm(""); setRestoreFile(null);
     } catch { setMessage("Could not decrypt this backup. Check the file and passphrase; existing records were not changed."); }
@@ -189,8 +209,8 @@ export function SettingsPage() {
       <div className="settings-colours">{schools.map(([code, name]) => <label key={code}>{name}<select value={colours[code]} onChange={(event) => setColours((current) => ({ ...current, [code]: event.target.value }))}>{palette.map((colour) => <option key={colour}>{colour}</option>)}</select></label>)}</div>
       <div className="registry-actions"><button className="primary-action" type="button" onClick={() => void saveColours()} disabled={saving}>{saving ? "Savingâ€¦" : "Save folder colours"}</button></div>
     </section>
-    <section className="role-panel backup-health" aria-labelledby="backup-health-title"><h2 id="backup-health-title">Backup health</h2>{isDemo ? <p>Demo only · no scheduled backup. {backupRequestedAt ? `Last download requested in this browser: ${new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(new Date(backupRequestedAt))}.` : "No backup download recorded in this browser."} {(!backupRequestedAt || Date.now() - new Date(backupRequestedAt).getTime() > 30 * 24 * 60 * 60 * 1000) ? "Reminder: download an encrypted backup after major changes and at least monthly." : "Keep the encrypted file secure and store its passphrase separately."}</p> : supabase ? <p>Not verified · the database is connected, but this portal has no backup health endpoint. Confirm scheduled backups and restore drills in the university database project.</p> : <p>Unavailable · no shared database is configured.</p>}</section>
-    {isDemo && <section className="registry-form settings-panel backup-panel" aria-labelledby="backup-title"><div><h2 id="backup-title">Demo backup and recovery</h2><p className="generated-code">Download or restore a passphrase-encrypted archive of demo records. Encryption is local to this browser; store its passphrase separately.</p></div><div className="registry-actions"><button className="secondary-action" type="button" onClick={() => { setBackupPassword(""); setBackupPasswordConfirm(""); setBackupOperation("EXPORT"); }}>Download encrypted backup</button><button className="secondary-action" type="button" onClick={() => backupInput.current?.click()}>Restore encrypted backup</button><input ref={backupInput} className="backup-file-input" type="file" accept="application/json,.json" onChange={uploadBackup} /></div></section>}{backupOperation && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setBackupOperation(null); }}><form className="registry-modal backup-password-modal" role="dialog" aria-modal="true" aria-labelledby="backup-password-title" onSubmit={(event) => void completeBackupOperation(event)}><button className="modal-close" type="button" aria-label="Close" onClick={() => setBackupOperation(null)}>×</button><h2 id="backup-password-title">{backupOperation === "EXPORT" ? "Encrypt backup" : "Unlock backup"}</h2><p>Use at least 14 characters. Keep this passphrase separate from the backup file.</p><label>Backup passphrase<input required minLength={14} type="password" autoComplete="new-password" value={backupPassword} onChange={(event) => setBackupPassword(event.target.value)} /></label>{backupOperation === "EXPORT" && <label>Confirm passphrase<input required minLength={14} type="password" autoComplete="new-password" value={backupPasswordConfirm} onChange={(event) => setBackupPasswordConfirm(event.target.value)} /></label>}<div className="registry-actions"><button className="primary-action" type="submit">{backupOperation === "EXPORT" ? "Encrypt and download" : "Decrypt and restore"}</button><button className="secondary-action" type="button" onClick={() => setBackupOperation(null)}>Cancel</button></div></form></div>}
+    <section className="role-panel backup-health" aria-labelledby="backup-health-title"><h2 id="backup-health-title">Backup health</h2>{isDemo ? <p>Demo only · no scheduled backup. {backupRequestedAt ? `Last download requested in this browser: ${new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(new Date(backupRequestedAt))}.` : "No backup download recorded in this browser."} {backupVerifiedAt ? `Last encrypted archive check: ${new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(new Date(backupVerifiedAt))}.` : "No archive verification recorded in this browser."} {(!backupRequestedAt || Date.now() - new Date(backupRequestedAt).getTime() > 30 * 24 * 60 * 60 * 1000) ? "Reminder: download an encrypted backup after major changes and at least monthly." : "Keep the encrypted file secure and store its passphrase separately."}</p> : supabase ? <p>Not verified · the database is connected, but this portal has no backup health endpoint. Confirm scheduled backups and restore drills in the university database project.</p> : <p>Unavailable · no shared database is configured.</p>}</section>
+    {isDemo && <section className="registry-form settings-panel backup-panel" aria-labelledby="backup-title"><div><h2 id="backup-title">Demo backup and recovery</h2><p className="generated-code">Download, verify or restore a passphrase-encrypted archive of demo records. Verification checks the password and record structure without changing data.</p></div><div className="registry-actions"><button className="secondary-action" type="button" onClick={() => { setBackupPassword(""); setBackupPasswordConfirm(""); setBackupOperation("EXPORT"); }}>Download encrypted backup</button><button className="secondary-action" type="button" onClick={() => verifyInput.current?.click()}>Verify backup</button><button className="secondary-action" type="button" onClick={() => backupInput.current?.click()}>Restore encrypted backup</button><input ref={backupInput} className="backup-file-input" type="file" accept="application/json,.json" onChange={(event) => uploadBackup(event, "RESTORE")} /><input ref={verifyInput} className="backup-file-input" type="file" accept="application/json,.json" onChange={(event) => uploadBackup(event, "VERIFY")} /></div></section>}{backupOperation && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setBackupOperation(null); }}><form className="registry-modal backup-password-modal" role="dialog" aria-modal="true" aria-labelledby="backup-password-title" onSubmit={(event) => void completeBackupOperation(event)}><button className="modal-close" type="button" aria-label="Close" onClick={() => setBackupOperation(null)}>×</button><h2 id="backup-password-title">{backupOperation === "EXPORT" ? "Encrypt backup" : backupOperation === "VERIFY" ? "Verify encrypted backup" : "Unlock backup"}</h2><p>Use the backup passphrase with at least 14 characters. Keep it separate from the backup file.</p><label>Backup passphrase<input required minLength={14} type="password" autoComplete="new-password" value={backupPassword} onChange={(event) => setBackupPassword(event.target.value)} /></label>{backupOperation === "EXPORT" && <label>Confirm passphrase<input required minLength={14} type="password" autoComplete="new-password" value={backupPasswordConfirm} onChange={(event) => setBackupPasswordConfirm(event.target.value)} /></label>}<div className="registry-actions"><button className="primary-action" type="submit">{backupOperation === "EXPORT" ? "Encrypt and download" : backupOperation === "VERIFY" ? "Verify archive" : "Decrypt and restore"}</button><button className="secondary-action" type="button" onClick={() => setBackupOperation(null)}>Cancel</button></div></form></div>}
     <div className="registry-table-wrap"><table className="registry-table"><thead><tr><th>Code</th><th>Format</th><th>Example</th><th>Action</th></tr></thead><tbody>
       {codeRows.map(([name, format, example]) => <tr key={name}><td>{name}</td><td>{format}</td><td><code>{example}</code></td><td><button className="table-button" type="button" onClick={() => void copy(example)}>Copy</button></td></tr>)}
     </tbody></table></div>

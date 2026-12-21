@@ -55,7 +55,7 @@ export type DemoFileRequest = {
   requestId: string; requesterName: string; requesterEmail: string; requesterPhone?: string; requesterWhatsAppOptIn?: boolean; fileNo: string; purpose: string;
   authorizedCollectorName?: string; authorizedCollectorEmail?: string;
   neededBy: string; requestedAt: string; status: "NEW" | "IN_REVIEW" | "APPROVED" | "AUTHORIZED" | "FULFILLED" | "DECLINED"; staffNote?: string;
-  signingToken?: string; linkExpiresAt?: string; signingStartedAt?: string; signingExpiresAt?: string; signingConsumedAt?: string; accessCode?: string; borrowerSignature?: string; borrowerSignedAt?: string; borrowerSignerName?: string;
+  signingToken?: string; linkExpiresAt?: string; signingStartedAt?: string; signingExpiresAt?: string; signingConsumedAt?: string; linkDelivery?: { channel: "EMAIL" | "WHATSAPP"; sentAt: string; sentBy: string }; accessCode?: string; borrowerSignature?: string; borrowerSignedAt?: string; borrowerSignerName?: string;
 };
 export type PublicSigningDetails = Pick<DemoFileRequest, "requestId" | "requesterName" | "fileNo" | "purpose" | "neededBy" | "status" | "authorizedCollectorName" | "signingExpiresAt">;
 
@@ -86,6 +86,7 @@ type RegistryDemoValue = {
   updateFileRequest: (requestId: string, status: DemoFileRequest["status"], staffNote: string) => void;
   approveFileRequest: (requestId: string, staffNote: string) => string | null;
   renewRequestSigningLink: (requestId: string) => string | null;
+  markRequestSigningLinkSent: (requestId: string, channel: "EMAIL" | "WHATSAPP", sentBy: string) => string | null;
   beginPublicRequestSigning: (token: string) => { request: PublicSigningDetails } | { error: string };
   signPublicRequestByToken: (token: string, signerName: string, signature: string) => string | null;
   updateStudentStatus: (fileNo: string, status: DemoFile["studentStatus"], effectiveMonth: string, recordedBy: string) => void;
@@ -669,7 +670,7 @@ export function RegistryDemoProvider({ children }: { children: ReactNode }) {
     const tokenBytes = crypto.getRandomValues(new Uint8Array(32));
     const signingToken = Array.from(tokenBytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
     const linkExpiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
-    saveRequests(current.map((item) => item.requestId === requestId ? { ...item, status: "APPROVED", staffNote: staffNote.trim(), signingToken, linkExpiresAt, signingStartedAt: undefined, signingExpiresAt: undefined, signingConsumedAt: undefined } : item));
+    saveRequests(current.map((item) => item.requestId === requestId ? { ...item, status: "APPROVED", staffNote: staffNote.trim(), signingToken, linkExpiresAt, signingStartedAt: undefined, signingExpiresAt: undefined, signingConsumedAt: undefined, linkDelivery: undefined } : item));
     return requestId;
   }
 
@@ -681,8 +682,17 @@ export function RegistryDemoProvider({ children }: { children: ReactNode }) {
     const tokenBytes = crypto.getRandomValues(new Uint8Array(32));
     const signingToken = Array.from(tokenBytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
     const linkExpiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
-    saveRequests(current.map((item) => item.requestId === requestId ? { ...item, signingToken, linkExpiresAt, signingStartedAt: undefined, signingExpiresAt: undefined, signingConsumedAt: undefined } : item));
+    saveRequests(current.map((item) => item.requestId === requestId ? { ...item, signingToken, linkExpiresAt, signingStartedAt: undefined, signingExpiresAt: undefined, signingConsumedAt: undefined, linkDelivery: undefined } : item));
     return signingToken;
+  }
+
+  function markRequestSigningLinkSent(requestId: string, channel: "EMAIL" | "WHATSAPP", sentBy: string) {
+    if (!isDemo || !LOCAL_DEMO_ENABLED || !permissions.includes("FILE_REQUESTS_WRITE")) return "Your account cannot update delivery records.";
+    const current = readStoredRequests();
+    const request = current.find((item) => item.requestId === requestId && item.status === "APPROVED");
+    if (!request?.signingToken || !request.linkExpiresAt || new Date(request.linkExpiresAt).getTime() <= Date.now()) return "This link is expired or unavailable. Create a replacement before recording delivery.";
+    saveRequests(current.map((item) => item.requestId === requestId ? { ...item, linkDelivery: { channel, sentAt: new Date().toISOString(), sentBy: sentBy.trim().slice(0, 160) || "Registry" } } : item));
+    return null;
   }
 
   function beginPublicRequestSigning(token: string) {
@@ -771,7 +781,7 @@ export function RegistryDemoProvider({ children }: { children: ReactNode }) {
   const visibleMovements = demoEnabled && permissions.includes("MOVEMENTS_READ") ? movements : [];
   const visibleRequests = demoEnabled && permissions.includes("FILE_REQUESTS_READ") ? requests : [];
   const visibleCabinets = demoEnabled && permissions.includes("LOCATIONS_READ") ? cabinets : [];
-  return <RegistryDemoContext.Provider value={{ files: visibleFiles, movements: visibleMovements, requests: visibleRequests, cabinets: visibleCabinets, demoEnabled, importBatches: isDemo ? importBatches : [], createDemoBackup, restoreDemoBackup, addFiles, importFilesBatch, rollbackImportBatch, addCabinet, assignFileLocation, assignUnlocatedFiles, issueFile, returnFile, getPublicReturnMovement, signPublicReturn, addFileRequest, updateFileRequest, approveFileRequest, renewRequestSigningLink, beginPublicRequestSigning, signPublicRequestByToken, updateStudentStatus, addDisciplinaryEvent, updateScanStatus, updateParts, updateFileCondition }}>{children}</RegistryDemoContext.Provider>;
+  return <RegistryDemoContext.Provider value={{ files: visibleFiles, movements: visibleMovements, requests: visibleRequests, cabinets: visibleCabinets, demoEnabled, importBatches: isDemo ? importBatches : [], createDemoBackup, restoreDemoBackup, addFiles, importFilesBatch, rollbackImportBatch, addCabinet, assignFileLocation, assignUnlocatedFiles, issueFile, returnFile, getPublicReturnMovement, signPublicReturn, addFileRequest, updateFileRequest, approveFileRequest, renewRequestSigningLink, markRequestSigningLinkSent, beginPublicRequestSigning, signPublicRequestByToken, updateStudentStatus, addDisciplinaryEvent, updateScanStatus, updateParts, updateFileCondition }}>{children}</RegistryDemoContext.Provider>;
 }
 
 export function useRegistryDemo() {

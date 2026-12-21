@@ -73,6 +73,7 @@ export function MovementsPage() {
   }, [movements, returnMovementId]);
   const outstanding = movements.filter((movement) => !movement.dateIn);
   const overdue = outstanding.filter((movement) => new Date(movement.dateDue).getTime() < now);
+  const dueSoon = outstanding.filter((movement) => { const dueAt = new Date(movement.dateDue).getTime(); return dueAt >= now && dueAt <= now + 48 * 60 * 60 * 1000; });
   const visibleMovements = useMemo(() => [...movements].filter((movement) => {
     const haystack = `${movement.movementId} ${movement.fileNo} ${movement.borrower} ${movement.office} ${movement.issuerName ?? ""} ${movement.returnerName ?? ""} ${movement.receiverName ?? ""}`.toLowerCase();
     const matchesSearch = haystack.includes(movementSearch.toLowerCase());
@@ -107,6 +108,7 @@ export function MovementsPage() {
   return <section className="registry-page" aria-labelledby="page-title">
     <div className="registry-heading"><h1 id="page-title">File movements</h1>{permissions.includes("FILE_REQUESTS_READ") && <Link className="secondary-action" to="/app/requests">File requests</Link>}</div>
     {overdue.length > 0 && <section className="overdue-alert" aria-live="polite"><div><strong>{overdue.length} overdue {overdue.length === 1 ? "file" : "files"}</strong><span>{overdue.map((movement) => `${movement.fileNo} Ã‚Â· due ${formatDateTime(movement.dateDue)}`).join("  |  ")}</span></div><a href="#movement-register" onClick={() => setMovementFilter("OVERDUE")}>Review overdue</a></section>}
+    {dueSoon.length > 0 && <section className="due-soon-alert" aria-live="polite"><div><strong>{dueSoon.length} {dueSoon.length === 1 ? "file is" : "files are"} due within 48 hours</strong><span>{dueSoon.map((movement) => `${movement.borrower} · ${movement.fileNo} · due ${formatDateTime(movement.dateDue)}`).join(" | ")}</span></div><a href="#movement-register" onClick={() => setMovementFilter("OPEN")}>Review due files</a></section>}
     {permissions.includes("MOVEMENTS_WRITE") && <form className="registry-form movement-issue-form" id="issue-file" onSubmit={submitIssue}>
       <h2>{approvedRequest ? "Complete approved request" : "Issue a file"}</h2>
       {approvedRequest && <p className="inline-success">Borrower authorization received {approvedRequest.borrowerSignedAt ? formatDateTime(approvedRequest.borrowerSignedAt) : ""}. Registry officer signs now, after the borrower.</p>}
