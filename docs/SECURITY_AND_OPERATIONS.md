@@ -4,6 +4,8 @@
 
 The browser demo stores sample files, cabinet assignments, movements, and requests in local storage. It is for demonstration only. Do not enter real student data in the demo. The web client has no service-role key; Supabase table access remains revoked from `anon` and `authenticated` by migration `0012_api_privilege_lockdown.sql` until reviewed role-specific database operations are implemented.
 
+The demo approval flow now creates a random, single-use signing token. Its public landing page does not reveal request details or start the timer until the borrower presses **Start signing**; the demo then allows ten minutes to finish and invalidates the token after signing. New links expire after seven days if not started, and Registry can reissue a link. Demo token and signature data remain in that browser's local storage, so this is not a production or cross-device security boundary. Production must store only a token hash, atomically start and consume the session on the server, rate-limit public operations, and store signatures in private storage. WhatsApp and email actions in the demo only prepare a message for Registry staff to send.
+
 Authenticated access is resolved through `get_my_registry_access()`. The database remains fail-closed when a staff profile is inactive, missing, or has no role. UI permission checks are for navigation and usability; PostgreSQL policies and privileged functions are the security boundary.
 
 ## Audit trail

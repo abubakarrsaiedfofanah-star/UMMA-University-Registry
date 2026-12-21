@@ -55,8 +55,9 @@ export type DemoFileRequest = {
   requestId: string; requesterName: string; requesterEmail: string; requesterPhone?: string; requesterWhatsAppOptIn?: boolean; fileNo: string; purpose: string;
   authorizedCollectorName?: string; authorizedCollectorEmail?: string;
   neededBy: string; requestedAt: string; status: "NEW" | "IN_REVIEW" | "APPROVED" | "AUTHORIZED" | "FULFILLED" | "DECLINED"; staffNote?: string;
-  signingToken?: string; signingExpiresAt?: string; accessCode?: string; borrowerSignature?: string; borrowerSignedAt?: string; borrowerSignerName?: string;
+  signingToken?: string; linkExpiresAt?: string; signingStartedAt?: string; signingExpiresAt?: string; signingConsumedAt?: string; accessCode?: string; borrowerSignature?: string; borrowerSignedAt?: string; borrowerSignerName?: string;
 };
+export type PublicSigningDetails = Pick<DemoFileRequest, "requestId" | "requesterName" | "fileNo" | "purpose" | "neededBy" | "status" | "authorizedCollectorName" | "signingExpiresAt">;
 
 export type NewDemoFile = Pick<DemoFile, "admissionNo" | "studentName" | "programme" | "school" | "intake" | "location"> & { fileNo?: string; studentId?: string; level: QualificationLevel; year?: string; studentStatus?: AcademicStatus; disciplinaryHistory?: DisciplinaryEvent[]; registrationHistory?: StudentRegistration[] };
 export type DemoCabinet = { code: string; createdAt: string };
@@ -81,12 +82,12 @@ type RegistryDemoValue = {
   returnFile: (movementId: string, returnerName: string, returnerSignature: string, receiverName: string, receiverSignature: string, returnerRole?: "BORROWER" | "AUTHORIZED_DELEGATE", condition?: { status: FileCondition; note: string }) => string | null;
   getPublicReturnMovement: (token: string) => Pick<DemoMovement, "movementId" | "fileNo" | "borrower" | "dateDue" | "returnerName" | "returnerSignature"> | null;
   signPublicReturn: (token: string, returnerName: string, returnerSignature: string, returnerRole?: "BORROWER" | "AUTHORIZED_DELEGATE") => string | null;
-  addFileRequest: (request: Omit<DemoFileRequest, "requestId" | "requestedAt" | "status" | "accessCode">) => { requestId: string; accessCode: string } | string;
+  addFileRequest: (request: Omit<DemoFileRequest, "requestId" | "requestedAt" | "status" | "accessCode">) => { requestId: string } | string;
   updateFileRequest: (requestId: string, status: DemoFileRequest["status"], staffNote: string) => void;
   approveFileRequest: (requestId: string, staffNote: string) => string | null;
-  rotateRequestAccessCode: (requestId: string) => string | null;
-  getPublicRequestStatus: (requestId: string, email: string, accessCode: string) => Pick<DemoFileRequest, "requestId" | "requesterName" | "fileNo" | "purpose" | "neededBy" | "status" | "authorizedCollectorName" | "borrowerSignedAt" | "signingExpiresAt"> | null;
-  signPublicRequestByReference: (requestId: string, email: string, accessCode: string, signerName: string, signature: string) => string | null;
+  renewRequestSigningLink: (requestId: string) => string | null;
+  beginPublicRequestSigning: (token: string) => { request: PublicSigningDetails } | { error: string };
+  signPublicRequestByToken: (token: string, signerName: string, signature: string) => string | null;
   updateStudentStatus: (fileNo: string, status: DemoFile["studentStatus"], effectiveMonth: string, recordedBy: string) => void;
   addDisciplinaryEvent: (fileNo: string, event: Omit<DisciplinaryEvent, "eventId" | "recordedAt" | "recordedBy">, recordedBy: string) => void;
   updateScanStatus: (fileNo: string, status: DemoFile["scanStatus"]) => void;
@@ -209,8 +210,9 @@ function ensureDemoSigningRequest() {
   const existing = readStoredRequests();
   const existingSample = existing.find((request) => request.requestId === "REQ-DEMO-SAMPLE-001");
   if (existingSample) {
-    if (existingSample.accessCode) return existing;
-    const upgraded = existing.map((request) => request.requestId === "REQ-DEMO-SAMPLE-001" ? { ...request, accessCode: "DEMO-4F8A-72C9-A1B6", signingToken: undefined } : request);
+    if (existingSample.status !== "APPROVED" || existingSample.borrowerSignature) return existing;
+    if (existingSample.signingToken && existingSample.linkExpiresAt && new Date(existingSample.linkExpiresAt).getTime() > Date.now()) return existing;
+    const upgraded = existing.map((request) => request.requestId === "REQ-DEMO-SAMPLE-001" ? { ...request, accessCode: undefined, signingToken: "0000000000000000000000000000000000000000000000000000000000000041", linkExpiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(), signingStartedAt: undefined, signingExpiresAt: undefined } : request);
     try { localStorage.setItem(REQUESTS_KEY, JSON.stringify(upgraded)); } catch { /* Existing sample remains available in memory. */ }
     return upgraded;
   }
@@ -227,10 +229,9 @@ function ensureDemoSigningRequest() {
     requestedAt: now.toISOString(),
     status: "APPROVED",
     staffNote: "Fictional demo data. No real borrower or contact details.",
-    accessCode: "DEMO-4F8A-72C9-A1B6",
     authorizedCollectorName: "Demo Collector (sample)",
-    signingToken: "00000000-0000-4000-8000-000000000041",
-    signingExpiresAt: new Date(now.getTime() + 48 * 60 * 60 * 1000).toISOString(),
+    signingToken: "0000000000000000000000000000000000000000000000000000000000000041",
+    linkExpiresAt: new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000).toISOString(),
   };
   try { const next = [sample, ...existing].slice(0, 2000); localStorage.setItem(REQUESTS_KEY, JSON.stringify(next)); return next; }
   catch { return []; }
@@ -648,13 +649,12 @@ export function RegistryDemoProvider({ children }: { children: ReactNode }) {
     const existingRequests = readStoredRequests();
     if (existingRequests.length >= 2000) return "ERROR: The local demo request list is full. Sign in and clear old demo requests before adding more.";
     const requestId = `REQ-${crypto.randomUUID().replace(/-/g, "").slice(0, 16).toUpperCase()}`;
-    const accessCode = crypto.randomUUID().replace(/-/g, "").slice(0, 16).toUpperCase();
     const authorizedCollectorName = request.authorizedCollectorName?.trim() ?? "";
     const authorizedCollectorEmail = request.authorizedCollectorEmail?.trim() ?? "";
     if (authorizedCollectorName.length > 120 || (authorizedCollectorEmail && (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(authorizedCollectorEmail) || authorizedCollectorEmail.length > 254))) return "ERROR: Check the nominated collector's name and email address.";
     if (requesterPhone && !/^\+?[\d ()-]{8,20}$/.test(requesterPhone)) return "ERROR: Enter a valid phone number, including country code for WhatsApp.";
-    saveRequests([{ requesterName, requesterEmail, ...(requesterPhone ? { requesterPhone } : {}), ...(request.requesterWhatsAppOptIn && requesterPhone ? { requesterWhatsAppOptIn: true } : {}), fileNo, purpose, neededBy: neededBy.toISOString(), ...(authorizedCollectorName ? { authorizedCollectorName } : {}), ...(authorizedCollectorEmail ? { authorizedCollectorEmail } : {}), requestId, accessCode, requestedAt: new Date().toISOString(), status: "NEW" }, ...existingRequests]);
-    return { requestId, accessCode };
+    saveRequests([{ requesterName, requesterEmail, ...(requesterPhone ? { requesterPhone } : {}), ...(request.requesterWhatsAppOptIn && requesterPhone ? { requesterWhatsAppOptIn: true } : {}), fileNo, purpose, neededBy: neededBy.toISOString(), ...(authorizedCollectorName ? { authorizedCollectorName } : {}), ...(authorizedCollectorEmail ? { authorizedCollectorEmail } : {}), requestId, requestedAt: new Date().toISOString(), status: "NEW" }, ...existingRequests]);
+    return { requestId };
   }
 
   function updateFileRequest(requestId: string, status: DemoFileRequest["status"], staffNote: string) {
@@ -668,40 +668,54 @@ export function RegistryDemoProvider({ children }: { children: ReactNode }) {
     const current = readStoredRequests();
     const request = current.find((item) => item.requestId === requestId);
     if (!request || !["NEW", "IN_REVIEW", "APPROVED"].includes(request.status)) return null;
-    if (request.status === "APPROVED" && request.signingExpiresAt && new Date(request.signingExpiresAt).getTime() > Date.now()) return null;
-    const signingExpiresAt = new Date(Date.now() + 48 * 60 * 60 * 1000).toISOString();
-    saveRequests(current.map((item) => item.requestId === requestId ? { ...item, status: "APPROVED", staffNote: staffNote.trim(), signingToken: undefined, signingExpiresAt } : item));
+    if (request.status === "APPROVED" && request.signingToken && request.linkExpiresAt && new Date(request.linkExpiresAt).getTime() > Date.now()) return null;
+    const tokenBytes = crypto.getRandomValues(new Uint8Array(32));
+    const signingToken = Array.from(tokenBytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+    const linkExpiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
+    saveRequests(current.map((item) => item.requestId === requestId ? { ...item, status: "APPROVED", staffNote: staffNote.trim(), signingToken, linkExpiresAt, signingStartedAt: undefined, signingExpiresAt: undefined, signingConsumedAt: undefined } : item));
     return requestId;
   }
 
-  function rotateRequestAccessCode(requestId: string) {
+  function renewRequestSigningLink(requestId: string) {
     if (!isDemo || !LOCAL_DEMO_ENABLED || !permissions.includes("FILE_REQUESTS_WRITE")) return null;
     const current = readStoredRequests();
-    const request = current.find((item) => item.requestId === requestId && !["AUTHORIZED", "FULFILLED", "DECLINED"].includes(item.status));
+    const request = current.find((item) => item.requestId === requestId && item.status === "APPROVED");
     if (!request) return null;
-    const accessCode = crypto.randomUUID().replace(/-/g, "").slice(0, 16).toUpperCase();
-    saveRequests(current.map((item) => item.requestId === requestId ? { ...item, accessCode } : item));
-    return accessCode;
+    const tokenBytes = crypto.getRandomValues(new Uint8Array(32));
+    const signingToken = Array.from(tokenBytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+    const linkExpiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
+    saveRequests(current.map((item) => item.requestId === requestId ? { ...item, signingToken, linkExpiresAt, signingStartedAt: undefined, signingExpiresAt: undefined, signingConsumedAt: undefined } : item));
+    return signingToken;
   }
 
-  function getPublicRequestStatus(requestId: string, email: string, accessCode: string) {
-    if (!LOCAL_DEMO_ENABLED || !requestId.trim() || !email.trim() || !accessCode.trim()) return null;
-    const request = readStoredRequests().find((item) => item.requestId.toLowerCase() === requestId.trim().toLowerCase() && item.requesterEmail.toLowerCase() === email.trim().toLowerCase() && item.accessCode === accessCode.trim().toUpperCase());
-    if (!request) return null;
-    return { requestId: request.requestId, requesterName: request.requesterName, fileNo: request.fileNo, purpose: request.purpose, neededBy: request.neededBy, status: request.status, authorizedCollectorName: request.authorizedCollectorName, borrowerSignedAt: request.borrowerSignedAt, signingExpiresAt: request.signingExpiresAt };
+  function beginPublicRequestSigning(token: string) {
+    if (!LOCAL_DEMO_ENABLED || !/^[a-f0-9]{64}$/i.test(token)) return { error: "This private signing link is invalid or unavailable." };
+    const current = readStoredRequests();
+    const request = current.find((item) => item.signingToken === token && item.status === "APPROVED");
+    if (!request || !request.linkExpiresAt || new Date(request.linkExpiresAt).getTime() <= Date.now()) return { error: "This private signing link is expired or unavailable. Contact Registry for a replacement." };
+    const now = new Date();
+    let startedAt = request.signingStartedAt;
+    let expiresAt = request.signingExpiresAt;
+    if (startedAt && expiresAt && new Date(expiresAt).getTime() <= now.getTime()) return { error: "The 10-minute signing session expired. Contact Registry for a new link." };
+    if (!startedAt || !expiresAt) {
+      startedAt = now.toISOString();
+      expiresAt = new Date(now.getTime() + 10 * 60 * 1000).toISOString();
+      saveRequests(current.map((item) => item.requestId === request.requestId ? { ...item, signingStartedAt: startedAt, signingExpiresAt: expiresAt } : item));
+    }
+    return { request: { requestId: request.requestId, requesterName: request.requesterName, fileNo: request.fileNo, purpose: request.purpose, neededBy: request.neededBy, status: request.status, authorizedCollectorName: request.authorizedCollectorName, signingExpiresAt: expiresAt } };
   }
 
-  function signPublicRequestByReference(requestId: string, email: string, accessCode: string, signerName: string, signature: string) {
+  function signPublicRequestByToken(token: string, signerName: string, signature: string) {
     if (!LOCAL_DEMO_ENABLED) return "Request signing is unavailable.";
     if (!signerName.trim() || !signature) return "Enter your name and sign before submitting.";
     const current = readStoredRequests();
-    const request = current.find((item) => item.requestId.toLowerCase() === requestId.trim().toLowerCase() && item.requesterEmail.toLowerCase() === email.trim().toLowerCase() && item.accessCode === accessCode.trim().toUpperCase() && item.status === "APPROVED");
-    if (!request) return "This request is not approved or the details do not match. Check the request reference and email.";
-    if (!request.signingExpiresAt || new Date(request.signingExpiresAt).getTime() <= Date.now()) return "The signing period has expired. Contact Registry staff.";
+    const request = current.find((item) => item.signingToken === token && item.status === "APPROVED");
+    if (!request) return "This signing link is invalid, expired, or already used.";
+    if (!request.signingStartedAt || !request.signingExpiresAt || new Date(request.signingExpiresAt).getTime() <= Date.now()) return "The 10-minute signing session expired. Contact Registry staff for a replacement link.";
     const normalizedName = (value: string) => value.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
     if (normalizedName(signerName) !== normalizedName(request.requesterName)) return "Enter the same full name used on the request. Registry will verify the signer at handover.";
     const signedAt = new Date().toISOString();
-    saveRequests(current.map((item) => item.requestId === request.requestId ? { ...item, status: "AUTHORIZED", borrowerSignature: signature, borrowerSignedAt: signedAt, borrowerSignerName: signerName.trim(), signingToken: undefined } : item));
+    saveRequests(current.map((item) => item.requestId === request.requestId ? { ...item, status: "AUTHORIZED", borrowerSignature: signature, borrowerSignedAt: signedAt, borrowerSignerName: signerName.trim(), signingConsumedAt: signedAt, signingToken: undefined } : item));
     return null;
   }
 
@@ -760,7 +774,7 @@ export function RegistryDemoProvider({ children }: { children: ReactNode }) {
   const visibleMovements = demoEnabled && permissions.includes("MOVEMENTS_READ") ? movements : [];
   const visibleRequests = demoEnabled && permissions.includes("FILE_REQUESTS_READ") ? requests : [];
   const visibleCabinets = demoEnabled && permissions.includes("LOCATIONS_READ") ? cabinets : [];
-  return <RegistryDemoContext.Provider value={{ files: visibleFiles, movements: visibleMovements, requests: visibleRequests, cabinets: visibleCabinets, demoEnabled, importBatches: isDemo ? importBatches : [], createDemoBackup, restoreDemoBackup, addFiles, importFilesBatch, rollbackImportBatch, addCabinet, assignFileLocation, assignUnlocatedFiles, issueFile, returnFile, getPublicReturnMovement, signPublicReturn, addFileRequest, updateFileRequest, approveFileRequest, rotateRequestAccessCode, getPublicRequestStatus, signPublicRequestByReference, updateStudentStatus, addDisciplinaryEvent, updateScanStatus, updateParts, updateFileCondition }}>{children}</RegistryDemoContext.Provider>;
+  return <RegistryDemoContext.Provider value={{ files: visibleFiles, movements: visibleMovements, requests: visibleRequests, cabinets: visibleCabinets, demoEnabled, importBatches: isDemo ? importBatches : [], createDemoBackup, restoreDemoBackup, addFiles, importFilesBatch, rollbackImportBatch, addCabinet, assignFileLocation, assignUnlocatedFiles, issueFile, returnFile, getPublicReturnMovement, signPublicReturn, addFileRequest, updateFileRequest, approveFileRequest, renewRequestSigningLink, beginPublicRequestSigning, signPublicRequestByToken, updateStudentStatus, addDisciplinaryEvent, updateScanStatus, updateParts, updateFileCondition }}>{children}</RegistryDemoContext.Provider>;
 }
 
 export function useRegistryDemo() {
