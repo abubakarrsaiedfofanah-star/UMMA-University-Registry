@@ -75,6 +75,7 @@ export function FilesPage() {
     ...movements.filter((movement) => movement.fileNo === selected.fileNo).flatMap((movement) => [
       { at: movement.dateOut, title: "Issued", detail: `${movement.borrower} Â· ${movement.office} Â· due ${movement.dateDue}` },
       ...(movement.dateIn ? [{ at: movement.dateIn, title: "Returned", detail: `${movement.returnerName ?? movement.borrower} Â· received by ${movement.receiverName ?? "Registry"}` }] : []),
+      ...(movement.reminderHistory ?? []).map((reminder) => ({ at: reminder.sentAt, title: "Return reminder sent", detail: `Email reminder recorded by ${reminder.sentBy}.` })),
     ]),
   ].filter((entry) => Number.isFinite(new Date(entry.at).getTime())).sort((a, b) => new Date(b.at).getTime() - new Date(a.at).getTime()) : [];
 

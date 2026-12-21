@@ -49,6 +49,7 @@ export type DemoMovement = {
   returnerName?: string; returnerSignature?: string; receiverName?: string; receiverSignature?: string;
   returnerRole?: "BORROWER" | "AUTHORIZED_DELEGATE";
   borrowerSignedAt?: string; issuerSignedAt?: string; returnerSignedAt?: string; receiverSignedAt?: string;
+  reminderHistory?: { channel: "EMAIL"; sentAt: string; sentBy: string }[];
   returnToken?: string;
 };
 export type DemoFileRequest = {
@@ -80,6 +81,7 @@ type RegistryDemoValue = {
   assignUnlocatedFiles: () => { assigned: number; error: string | null };
   issueFile: (fileNo: string, borrower: string, office: string, formNo: string, dueDate: string, borrowerSignature: string, issuerName: string, issuerSignature: string, returnToken: string, requestId?: string, collection?: { delegateName: string; delegateSignature: string }, borrowerEmail?: string, conditionAcknowledged?: boolean) => string | null;
   returnFile: (movementId: string, returnerName: string, returnerSignature: string, receiverName: string, receiverSignature: string, returnerRole?: "BORROWER" | "AUTHORIZED_DELEGATE", condition?: { status: FileCondition; note: string }) => string | null;
+  recordMovementReminder: (movementId: string, sentBy: string) => string | null;
   getPublicReturnMovement: (token: string) => Pick<DemoMovement, "movementId" | "fileNo" | "borrower" | "dateDue" | "returnerName" | "returnerSignature"> | null;
   signPublicReturn: (token: string, returnerName: string, returnerSignature: string, returnerRole?: "BORROWER" | "AUTHORIZED_DELEGATE") => string | null;
   addFileRequest: (request: Omit<DemoFileRequest, "requestId" | "requestedAt" | "status" | "accessCode">) => { requestId: string } | string;
@@ -635,6 +637,17 @@ export function RegistryDemoProvider({ children }: { children: ReactNode }) {
     return null;
   }
 
+  function recordMovementReminder(movementId: string, sentBy: string) {
+    if (!isDemo || !LOCAL_DEMO_ENABLED || !permissions.includes("MOVEMENTS_WRITE")) return "Your account cannot record borrowing reminders.";
+    const current = readStoredMovements();
+    const movement = current.find((item) => item.movementId === movementId);
+    if (!movement || movement.dateIn) return "This borrowing is not open, so a reminder cannot be recorded.";
+    if (!movement.borrowerEmail) return "Add a borrower email before recording an email reminder.";
+    const reminder = { channel: "EMAIL" as const, sentAt: new Date().toISOString(), sentBy: sentBy.trim().slice(0, 160) || "Registry" };
+    saveMovements(current.map((item) => item.movementId === movementId ? { ...item, reminderHistory: [...(item.reminderHistory ?? []), reminder] } : item));
+    return null;
+  }
+
   function addFileRequest(request: Omit<DemoFileRequest, "requestId" | "requestedAt" | "status" | "accessCode">) {
     if (!LOCAL_DEMO_ENABLED) return "ERROR: Online file requests are not connected yet.";
     const requesterName = request.requesterName.trim();
@@ -781,7 +794,7 @@ export function RegistryDemoProvider({ children }: { children: ReactNode }) {
   const visibleMovements = demoEnabled && permissions.includes("MOVEMENTS_READ") ? movements : [];
   const visibleRequests = demoEnabled && permissions.includes("FILE_REQUESTS_READ") ? requests : [];
   const visibleCabinets = demoEnabled && permissions.includes("LOCATIONS_READ") ? cabinets : [];
-  return <RegistryDemoContext.Provider value={{ files: visibleFiles, movements: visibleMovements, requests: visibleRequests, cabinets: visibleCabinets, demoEnabled, importBatches: isDemo ? importBatches : [], createDemoBackup, restoreDemoBackup, addFiles, importFilesBatch, rollbackImportBatch, addCabinet, assignFileLocation, assignUnlocatedFiles, issueFile, returnFile, getPublicReturnMovement, signPublicReturn, addFileRequest, updateFileRequest, approveFileRequest, renewRequestSigningLink, markRequestSigningLinkSent, beginPublicRequestSigning, signPublicRequestByToken, updateStudentStatus, addDisciplinaryEvent, updateScanStatus, updateParts, updateFileCondition }}>{children}</RegistryDemoContext.Provider>;
+  return <RegistryDemoContext.Provider value={{ files: visibleFiles, movements: visibleMovements, requests: visibleRequests, cabinets: visibleCabinets, demoEnabled, importBatches: isDemo ? importBatches : [], createDemoBackup, restoreDemoBackup, addFiles, importFilesBatch, rollbackImportBatch, addCabinet, assignFileLocation, assignUnlocatedFiles, issueFile, returnFile, recordMovementReminder, getPublicReturnMovement, signPublicReturn, addFileRequest, updateFileRequest, approveFileRequest, renewRequestSigningLink, markRequestSigningLinkSent, beginPublicRequestSigning, signPublicRequestByToken, updateStudentStatus, addDisciplinaryEvent, updateScanStatus, updateParts, updateFileCondition }}>{children}</RegistryDemoContext.Provider>;
 }
 
 export function useRegistryDemo() {

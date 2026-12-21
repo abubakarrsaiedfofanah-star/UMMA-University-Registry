@@ -17,7 +17,7 @@ function formatDateTime(value?: string) {
 
 export function MovementsPage() {
   const { user, permissions } = useAuth();
-  const { files, movements, requests, demoEnabled, issueFile, returnFile } = useRegistryDemo();
+  const { files, movements, requests, demoEnabled, issueFile, returnFile, recordMovementReminder } = useRegistryDemo();
   const canIssue = demoEnabled && permissions.includes("MOVEMENTS_WRITE");
   const location = useLocation();
   const [params] = useSearchParams();
@@ -49,6 +49,7 @@ export function MovementsPage() {
   const [returnCondition, setReturnCondition] = useState<FileCondition>("GOOD");
   const [returnConditionNote, setReturnConditionNote] = useState("");
   const [returnError, setReturnError] = useState("");
+  const [reminderStatus, setReminderStatus] = useState("");
   const [movementSearch, setMovementSearch] = useState("");
   const [movementFilter, setMovementFilter] = useState(() => params.get("status") === "OVERDUE" ? "OVERDUE" : "OPEN");
   useEffect(() => {
@@ -87,6 +88,11 @@ export function MovementsPage() {
     return `mailto:${encodeURIComponent(movement.borrowerEmail ?? "")}?${new URLSearchParams({ subject, body }).toString()}`;
   }
 
+  function markReminderSent(movementId: string) {
+    const error = recordMovementReminder(movementId, user?.email ?? "Registry");
+    setReminderStatus(error ?? "Email reminder marked as sent.");
+  }
+
   function submitIssue(event: FormEvent) {
     event.preventDefault(); setMessage(""); setError("");
     const returnToken = crypto.randomUUID();
@@ -109,6 +115,7 @@ export function MovementsPage() {
     <div className="registry-heading"><h1 id="page-title">File movements</h1>{permissions.includes("FILE_REQUESTS_READ") && <Link className="secondary-action" to="/app/requests">File requests</Link>}</div>
     {overdue.length > 0 && <section className="overdue-alert" aria-live="polite"><div><strong>{overdue.length} overdue {overdue.length === 1 ? "file" : "files"}</strong><span>{overdue.map((movement) => `${movement.fileNo} Ã‚Â· due ${formatDateTime(movement.dateDue)}`).join("  |  ")}</span></div><a href="#movement-register" onClick={() => setMovementFilter("OVERDUE")}>Review overdue</a></section>}
     {dueSoon.length > 0 && <section className="due-soon-alert" aria-live="polite"><div><strong>{dueSoon.length} {dueSoon.length === 1 ? "file is" : "files are"} due within 48 hours</strong><span>{dueSoon.map((movement) => `${movement.borrower} · ${movement.fileNo} · due ${formatDateTime(movement.dateDue)}`).join(" | ")}</span></div><a href="#movement-register" onClick={() => setMovementFilter("OPEN")}>Review due files</a></section>}
+    {reminderStatus && <p className="inline-success" role="status">{reminderStatus}</p>}
     {permissions.includes("MOVEMENTS_WRITE") && <form className="registry-form movement-issue-form" id="issue-file" onSubmit={submitIssue}>
       <h2>{approvedRequest ? "Complete approved request" : "Issue a file"}</h2>
       {approvedRequest && <p className="inline-success">Borrower authorization received {approvedRequest.borrowerSignedAt ? formatDateTime(approvedRequest.borrowerSignedAt) : ""}. Registry officer signs now, after the borrower.</p>}
@@ -144,7 +151,7 @@ export function MovementsPage() {
           <td>{formatDateTime(movement.dateOut)}</td><td><span className={isOverdue ? "overdue-date" : ""}>{formatDateTime(movement.dateDue)}</span>{isOverdue && <small className="overdue-badge">OVERDUE</small>}</td><td>{formatDateTime(movement.dateIn)}</td>
           <td>{issueSigned ? <details className="signature-review"><summary>Signed{movement.collectedByName ? " Â· Delegate" : ""}</summary><div><span>{movement.borrower}</span><img src={movement.borrowerSignature} alt={`${movement.borrower} signature`} /><small>Signed {formatDateTime(movement.borrowerSignedAt ?? movement.dateOut)}</small>{movement.collectedByName && <><span>Collected by: {movement.collectedByName}</span>{movement.collectionSignature && <img src={movement.collectionSignature} alt={`${movement.collectedByName} collector signature`} />}<small>Collector signed {formatDateTime(movement.collectionSignedAt)}</small></>}<span>Issued by: {movement.issuerName}</span><img src={movement.issuerSignature} alt={`${movement.issuerName} signature`} /><small>Signed {formatDateTime(movement.issuerSignedAt ?? movement.dateOut)}</small></div></details> : <span className="status-pill status-incomplete">Legacy entry</span>}</td>
           <td>{returnSigned ? <details className="signature-review"><summary>Signed{movement.returnerRole === "AUTHORIZED_DELEGATE" ? " Â· Delegate" : ""}</summary><div><span>{movement.returnerName}{movement.returnerRole === "AUTHORIZED_DELEGATE" ? " Â· authorised representative" : " Â· borrower"}</span><img src={movement.returnerSignature} alt={`${movement.returnerName} return signature`} /><small>Signed {formatDateTime(movement.returnerSignedAt ?? movement.dateIn)}</small><span>Received by: {movement.receiverName}</span><img src={movement.receiverSignature} alt={`${movement.receiverName} receipt signature`} /><small>Signed {formatDateTime(movement.receiverSignedAt ?? movement.dateIn)}</small></div></details> : movement.dateIn ? <span>Recorded</span> : <span>Pending</span>}</td>
-          <td className="table-actions">{!movement.dateIn && <>{canIssue && <button className="table-button" type="button" onClick={() => { setReturnMovementId(movement.movementId); setReturnerName(movement.returnerName ?? movement.borrower); setReturnerSignature(movement.returnerSignature ?? ""); setReturnerRole(movement.returnerRole ?? "BORROWER"); setReceiverName(""); setReceiverSignature(""); setReturnCondition(movement.issueCondition ?? "GOOD"); setReturnConditionNote(""); setReturnError(""); }}>Record return</button>}{movement.borrowerEmail && <a className="table-button movement-reminder" href={reminderHref(movement)}>Send reminder</a>}{permissions.includes("BARCODES_USE") && <Link to={`/app/barcodes?file=${encodeURIComponent(movement.fileNo)}&type=outcard`}>Out-card</Link>}</>}</td>
+          <td className="table-actions">{!movement.dateIn && <>{canIssue && <button className="table-button" type="button" onClick={() => { setReturnMovementId(movement.movementId); setReturnerName(movement.returnerName ?? movement.borrower); setReturnerSignature(movement.returnerSignature ?? ""); setReturnerRole(movement.returnerRole ?? "BORROWER"); setReceiverName(""); setReceiverSignature(""); setReturnCondition(movement.issueCondition ?? "GOOD"); setReturnConditionNote(""); setReturnError(""); }}>Record return</button>}{movement.borrowerEmail && <><a className="table-button movement-reminder" href={reminderHref(movement)}>Prepare email reminder</a>{canIssue && <button className="table-button" type="button" onClick={() => markReminderSent(movement.movementId)}>Mark reminder sent</button>}{movement.reminderHistory?.length ? <small>Last email reminder: {formatDateTime(movement.reminderHistory.at(-1)?.sentAt)}</small> : null}</>}{permissions.includes("BARCODES_USE") && <Link to={`/app/barcodes?file=${encodeURIComponent(movement.fileNo)}&type=outcard`}>Out-card</Link>}</>}</td>
         </tr>;
       })}
     </tbody></table>{visibleMovements.length === 0 && <p className="empty-state">{movements.length ? "No movements match these filters." : "No movement entries."}</p>}</div>
