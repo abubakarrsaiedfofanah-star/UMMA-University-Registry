@@ -39,13 +39,12 @@ export function PublicLayout() {
       <nav id="public-navigation" className={`public-nav${menuOpen ? " is-open" : ""}`} aria-label="Main navigation">
         {navItems.map(([to, label]) => sectionLink(to, label))}
         <Link className="public-request-link" to="/request-file">Request a file <ArrowUpRight size={15} /></Link>
-        <Link className="public-status-link" to="/request-status">Check request</Link>
       </nav>
     </header>
     <main id="public-main"><Outlet /></main>
     <footer className="public-footer">
       <div className="footer-main">
-        <div className="footer-brand"><Link className="public-brand" to="/"><img src="/umma-mark.svg" alt="" /><span><strong>UMMA UNIVERSITY</strong><small>Fostering Knowledge and Innovation</small></span></Link><p className="footer-brand-note">Knowledge, character and opportunity for every learner.</p><nav className="footer-quicklinks" aria-label="Website pages"><h2>Explore</h2><div>{navItems.map(([to, label]) => sectionLink(to, label))}<Link to="/request-file">Request a file</Link><Link to="/request-status">Check request</Link></div></nav></div>
+        <div className="footer-brand"><Link className="public-brand" to="/"><img src="/umma-mark.svg" alt="" /><span><strong>UMMA UNIVERSITY</strong><small>Fostering Knowledge and Innovation</small></span></Link><p className="footer-brand-note">Knowledge, character and opportunity for every learner.</p><nav className="footer-quicklinks" aria-label="Website pages"><h2>Explore</h2><div>{navItems.map(([to, label]) => sectionLink(to, label))}<Link to="/request-file">Request a file</Link></div></nav></div>
         <div className="footer-column footer-contact"><h2>Contact</h2><a href="mailto:info@umma.ac.ke">info@umma.ac.ke</a><a href="tel:+254746790207">+254 746 790 207</a><a href="https://wa.me/254703969000" target="_blank" rel="noreferrer">WhatsApp: +254 703 969 000</a><a className="footer-address" href={universityAddress.map} target="_blank" rel="noreferrer">{universityAddress.street}<br />{universityAddress.postal} <ArrowUpRight size={14} /></a><a className="footer-official" href="https://umma.ac.ke/" target="_blank" rel="noreferrer">Official University website <ArrowUpRight size={14} /></a></div>
         <div className="footer-column footer-follow"><h2>Follow Umma</h2><p>News and updates from the University</p><div className="footer-socials" aria-label="Umma University social media">{socialItems.map(([label, href]) => <a key={label} href={href} target="_blank" rel="noreferrer">{label}<ArrowUpRight size={12} /></a>)}</div></div>
       </div>
