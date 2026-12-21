@@ -210,13 +210,11 @@ function ensureDemoSigningRequest() {
   const existing = readStoredRequests();
   const existingSample = existing.find((request) => request.requestId === "REQ-DEMO-SAMPLE-001");
   if (existingSample) {
-    if (existingSample.status !== "APPROVED" || existingSample.borrowerSignature) return existing;
-    if (existingSample.signingToken && existingSample.linkExpiresAt && new Date(existingSample.linkExpiresAt).getTime() > Date.now()) return existing;
-    const upgraded = existing.map((request) => request.requestId === "REQ-DEMO-SAMPLE-001" ? { ...request, accessCode: undefined, signingToken: "0000000000000000000000000000000000000000000000000000000000000041", linkExpiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(), signingStartedAt: undefined, signingExpiresAt: undefined } : request);
+    if (existingSample.status === "APPROVED" && existingSample.signingToken && existingSample.linkExpiresAt && new Date(existingSample.linkExpiresAt).getTime() > Date.now()) return existing;
+    const upgraded = existing.map((request) => request.requestId === "REQ-DEMO-SAMPLE-001" ? { ...request, requesterName: "Demo Borrower (sample)", requesterEmail: "demo.borrower@umma.local", fileNo: "BSIT/2026/65166", purpose: "Fictional sample request to preview remote borrower signing.", status: "APPROVED" as const, borrowerSignature: undefined, borrowerSignedAt: undefined, borrowerSignerName: undefined, accessCode: undefined, signingToken: "0000000000000000000000000000000000000000000000000000000000000041", linkExpiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(), signingStartedAt: undefined, signingExpiresAt: undefined, signingConsumedAt: undefined } : request);
     try { localStorage.setItem(REQUESTS_KEY, JSON.stringify(upgraded)); } catch { /* Existing sample remains available in memory. */ }
     return upgraded;
   }
-  if (existing.length) return existing;
   const now = new Date();
   const neededBy = new Date(now.getTime() + 24 * 60 * 60 * 1000);
   const sample: DemoFileRequest = {
@@ -250,8 +248,7 @@ export function RegistryDemoProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     setFiles(isDemo && LOCAL_DEMO_ENABLED ? readStoredFiles() : []);
     setMovements(isDemo && LOCAL_DEMO_ENABLED ? readStoredMovements() : []);
-    setRequests(LOCAL_DEMO_ENABLED ? readStoredRequests() : []);
-    if (isDemo && LOCAL_DEMO_ENABLED) setRequests(ensureDemoSigningRequest());
+    setRequests(LOCAL_DEMO_ENABLED ? ensureDemoSigningRequest() : []);
     setCabinets(isDemo && LOCAL_DEMO_ENABLED ? readStoredCabinets() : []);
     setImportBatches(isDemo && LOCAL_DEMO_ENABLED ? readImportBatches() : []);
   }, [isDemo]);
