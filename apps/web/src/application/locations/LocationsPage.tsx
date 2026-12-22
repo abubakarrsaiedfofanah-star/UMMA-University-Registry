@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { useAuth } from "../../services/auth/useAuth";
 import { useRegistryDemo } from "../shared/RegistryDemoContext";
@@ -9,6 +9,9 @@ import "./LocationsPage.css";
 const schoolNames: Record<string, string> = Object.fromEntries(SCHOOL_CATALOG.map(({ code, shortName }) => [code, shortName]));
 const qualificationLevels = QUALIFICATION_LEVELS;
 const sections = [1, 2, 3, 4, 5, 6];
+type StocktakeScan = { raw: string; at: string; fileNo?: string; result: "MATCH" | "OTHER_CABINET" | "UNKNOWN" | "DUPLICATE" };
+type BarcodeDetectorLike = { detect: (source: HTMLVideoElement) => Promise<{ rawValue: string }[]> };
+type BarcodeDetectorConstructor = new (options?: { formats?: string[] }) => BarcodeDetectorLike;
 function parsePosition(location: string) {
   const match = location.match(/(?:^|-)C(\d+)-S(\d+)-P(\d+)$/);
   return match ? { cabinet: `C${match[1].padStart(2, "0")}`, section: Number(match[2]), position: Number(match[3]) } : null;
@@ -29,6 +32,15 @@ export function LocationsPage() {
   const [selectedFileNo, setSelectedFileNo] = useState("");
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+  const [stocktakeScans, setStocktakeScans] = useState<StocktakeScan[]>([]);
+  const [stocktakeInput, setStocktakeInput] = useState("");
+  const [cameraOpen, setCameraOpen] = useState(false);
+  const [cameraError, setCameraError] = useState("");
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const cameraStreamRef = useRef<MediaStream | null>(null);
+  const cameraFrameRef = useRef<number | null>(null);
+  const lastCameraHitRef = useRef<{ value: string; at: number }>({ value: "", at: 0 });
+  const stocktakeScansRef = useRef<StocktakeScan[]>([]);
 
   useEffect(() => {
     if (!cabinets.some((cabinet) => cabinet.code === cabinetCode)) {
@@ -59,6 +71,73 @@ export function LocationsPage() {
   const cabinetSectionsAtRisk = sections.map((section) => sectionFiles(section).length).filter((count) => count >= 54).length;
   const totalCapacity = cabinets.length * 6 * 60;
   const locatedCount = files.filter((file) => Boolean(parsePosition(file.location))).length;
+  const matchedStocktake = new Set(stocktakeScans.filter((scan) => scan.result === "MATCH").map((scan) => scan.fileNo));
+  const missingStocktake = cabinetFiles.filter((file) => !matchedStocktake.has(file.fileNo));
+  const unexpectedStocktake = stocktakeScans.filter((scan) => scan.result === "OTHER_CABINET" || scan.result === "UNKNOWN");
+
+  useEffect(() => () => stopStocktakeCamera(), []);
+
+  function recordStocktakeScan(rawValue: string) {
+    const raw = rawValue.trim().toUpperCase().replace(/^OUT\s*[·-]\s*/i, "");
+    if (!raw) return;
+    const match = files.find((file) => [file.fileNo, file.admissionNo, file.studentId, file.location].some((value) => value?.trim().toUpperCase() === raw));
+    const existing = match && stocktakeScansRef.current.some((scan) => scan.fileNo === match.fileNo && scan.result === "MATCH");
+    const result: StocktakeScan["result"] = existing ? "DUPLICATE" : !match ? "UNKNOWN" : parsePosition(match.location)?.cabinet === cabinetCode ? "MATCH" : "OTHER_CABINET";
+    const entry = { raw, at: new Date().toISOString(), fileNo: match?.fileNo, result };
+    stocktakeScansRef.current = [...stocktakeScansRef.current, entry];
+    setStocktakeScans(stocktakeScansRef.current);
+    setMessage(result === "MATCH" ? `Confirmed ${match?.studentName} in Cabinet ${cabinetCode.slice(1)}.` : result === "DUPLICATE" ? `${match?.fileNo} was already scanned in this stocktake.` : result === "OTHER_CABINET" ? `${match?.fileNo} belongs in ${parsePosition(match?.location ?? "")?.cabinet ?? "another location"}.` : `Barcode ${raw} does not match a registered file or position.`);
+    setError(result === "UNKNOWN" || result === "OTHER_CABINET" ? "Review this stocktake exception before closing the count." : "");
+  }
+
+  function submitStocktakeScan(event: FormEvent) {
+    event.preventDefault(); recordStocktakeScan(stocktakeInput); setStocktakeInput("");
+  }
+
+  function stopStocktakeCamera() {
+    if (cameraFrameRef.current !== null) window.cancelAnimationFrame(cameraFrameRef.current);
+    cameraFrameRef.current = null; cameraStreamRef.current?.getTracks().forEach((track) => track.stop()); cameraStreamRef.current = null;
+    if (videoRef.current) videoRef.current.srcObject = null;
+    setCameraOpen(false);
+  }
+
+  async function startStocktakeCamera() {
+    setCameraError("");
+    const Detector = (window as Window & { BarcodeDetector?: BarcodeDetectorConstructor }).BarcodeDetector;
+    if (!Detector || !navigator.mediaDevices?.getUserMedia) { setCameraError("Camera scanning is not supported here. Use the barcode input with a Bluetooth scanner or type the label."); setCameraOpen(true); return; }
+    try {
+      const detector = new Detector({ formats: ["code_128", "qr_code", "ean_13", "ean_8"] });
+      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "environment" } }, audio: false });
+      cameraStreamRef.current = stream; setCameraOpen(true);
+      await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+      const video = videoRef.current;
+      if (!video) { stream.getTracks().forEach((track) => track.stop()); return; }
+      video.srcObject = stream; await video.play();
+      let busy = false;
+      const frame = async () => {
+        if (!cameraStreamRef.current || !videoRef.current) return;
+        if (!busy && video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
+          busy = true;
+          try {
+            const scanned = (await detector.detect(video)).find((hit) => hit.rawValue.trim())?.rawValue.trim().toUpperCase();
+            if (scanned && (lastCameraHitRef.current.value !== scanned || Date.now() - lastCameraHitRef.current.at > 1800)) { lastCameraHitRef.current = { value: scanned, at: Date.now() }; recordStocktakeScan(scanned); }
+          } catch { /* Ignore frames where the camera has not focused yet. */ }
+          finally { busy = false; }
+        }
+        if (cameraStreamRef.current) cameraFrameRef.current = window.requestAnimationFrame(() => void frame());
+      };
+      cameraFrameRef.current = window.requestAnimationFrame(() => void frame());
+    } catch (caught) { setCameraError(caught instanceof Error && caught.name === "NotAllowedError" ? "Camera access was blocked. Allow access or use the barcode input." : "Could not open the camera. Use the barcode input instead."); setCameraOpen(true); }
+  }
+
+  function downloadStocktakeReport() {
+    const safeCell = (value: string) => { const safe = /^[\s]*[=+\-@]/.test(value) ? `'${value}` : value; return `"${safe.replace(/"/g, '""')}"`; };
+    const rows = [["Cabinet", "Expected file", "Registration", "Student", "Stocktake result", "Scanned barcode", "Scan time"], ...[
+      ...missingStocktake.map((file) => [cabinetCode, file.fileNo, file.admissionNo, file.studentName, "NOT SCANNED", "", ""]),
+      ...stocktakeScans.filter((scan) => scan.result !== "MATCH").map((scan) => { const file = files.find((item) => item.fileNo === scan.fileNo); return [cabinetCode, scan.fileNo ?? "", file?.admissionNo ?? "", file?.studentName ?? "Unknown barcode", scan.result, scan.raw, scan.at]; }),
+    ]].map((row) => row.map((value) => safeCell(String(value))).join(",")).join("\r\n");
+    const url = URL.createObjectURL(new Blob([`\uFEFF${rows}`], { type: "text/csv;charset=utf-8" })); const link = document.createElement("a"); link.href = url; link.download = `${cabinetCode.toLowerCase()}-stocktake-${new Date().toISOString().slice(0, 10)}.csv`; link.click(); window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
 
   function sectionFiles(section: number) {
     return cabinetFiles.filter((file) => parsePosition(file.location)?.section === section);
@@ -78,6 +157,7 @@ export function LocationsPage() {
     return files.filter((item) => parsePosition(item.location)?.cabinet === code && item.school === file.school && item.programme === file.programme && (item.level ?? "Bachelor") === (file.level ?? "Bachelor")).length;
   }
   function chooseCabinet(code: string) {
+    stocktakeScansRef.current = []; setStocktakeScans([]); setStocktakeInput(""); setMessage(""); setError("");
     setCabinetCode(code); setSectionNumber("ALL"); setSchoolFilter(""); setProgrammeFilter(""); setLevelFilter("");
   }
   function addNewCabinet() {
@@ -131,6 +211,13 @@ export function LocationsPage() {
           </button>;
         })}</div>
       </section>
+      <section className="stocktake-panel" aria-labelledby="stocktake-title">
+        <header><div><h2 id="stocktake-title">Cabinet stocktake</h2><p>Scan file or position labels to confirm what is physically in Cabinet {cabinetCode.slice(1)}.</p></div><div className="stocktake-counts"><span><strong>{matchedStocktake.size}</strong> verified</span><span><strong>{missingStocktake.length}</strong> not scanned</span><span><strong>{unexpectedStocktake.length}</strong> exceptions</span></div></header>
+        <form className="stocktake-scan-form" onSubmit={submitStocktakeScan}><label>Scan a barcode<input value={stocktakeInput} onChange={(event) => setStocktakeInput(event.target.value)} placeholder="File ID or C01-S02-P001" autoComplete="off" autoCapitalize="characters" /></label><button className="primary-action" type="submit" disabled={!stocktakeInput.trim()}>Add scan</button><button className="secondary-action" type="button" onClick={() => void startStocktakeCamera()}>Use camera</button></form>
+        <p className="stocktake-help">Camera scanning needs browser permission and HTTPS or localhost. A Bluetooth barcode scanner also works in the field above. The scan list stays in this browser tab until exported; it is not a saved inventory audit.</p>
+        {stocktakeScans.length > 0 && <><div className="stocktake-toolbar"><strong>{stocktakeScans.length} scans recorded for this cabinet</strong><div className="registry-actions"><button className="secondary-action" type="button" onClick={downloadStocktakeReport}>Download discrepancy CSV</button><button className="secondary-action" type="button" onClick={() => { stocktakeScansRef.current = []; setStocktakeScans([]); setMessage("Stocktake scan list cleared."); setError(""); }}>Clear scans</button></div></div><div className="stocktake-scan-list">{stocktakeScans.slice(-8).reverse().map((scan, index) => <div key={`${scan.at}-${index}`}><strong>{scan.raw}</strong><span>{scan.fileNo ? files.find((file) => file.fileNo === scan.fileNo)?.studentName ?? scan.fileNo : "No matching file"}</span><b className={`stocktake-result stocktake-${scan.result.toLowerCase()}`}>{scan.result.replaceAll("_", " ")}</b></div>)}</div></>}
+        {missingStocktake.length > 0 && <details className="stocktake-missing"><summary>{missingStocktake.length} expected file(s) not scanned yet</summary><ul>{missingStocktake.slice(0, 20).map((file) => <li key={file.fileNo}><button type="button" onClick={() => setSelectedFileNo(file.fileNo)}>{file.fileNo} · {file.studentName} · {file.location}</button></li>)}</ul></details>}
+      </section>
       {cabinetSectionsAtRisk > 0 && <div className="location-capacity-notice" role="status">{cabinetSectionsAtRisk} section(s) are nearly full or full in Cabinet {cabinetCode.slice(1)}. Section targets at 54 of 60 positions.</div>}
       <div className="registry-toolbar location-toolbar"><label className="registry-search">Find a file<input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Registration, student, programme or position" /></label><label className="filter-label">Section<select value={sectionNumber} onChange={(event) => setSectionNumber(event.target.value === "ALL" ? "ALL" : Number(event.target.value))}><option value="ALL">All sections ({cabinetFiles.length})</option>{sections.map((section) => <option key={section} value={section}>Section {String(section).padStart(2, "0")} ({sectionFiles(section).length}/60)</option>)}</select></label><label className="filter-label">School<select value={schoolFilter} onChange={(event) => { setSchoolFilter(event.target.value); setProgrammeFilter(""); }}><option value="">All schools</option>{SCHOOL_CATALOG.map(({ code, shortName }) => <option key={code} value={code}>{shortName}</option>)}</select></label><label className="filter-label">Programme<select value={programmeFilter} onChange={(event) => setProgrammeFilter(event.target.value)}><option value="">All programmes</option>{programmeOptions.map((programme) => <option key={programme.code} value={programme.code}>{programme.name} · {schoolNames[programme.school]} · {QUALIFICATION_LABELS[programme.qualification]}</option>)}</select></label><label className="filter-label">Qualification<select value={levelFilter} onChange={(event) => { setLevelFilter(event.target.value); setProgrammeFilter(""); }}><option value="">All qualifications</option>{qualificationLevels.map((level) => <option key={level} value={level}>{QUALIFICATION_LABELS[level]}</option>)}</select></label></div>
       <p className="location-placement-key">Files are grouped by school, programme, and qualification. Matching files use free positions first; groups can share open space. When a section reaches 60 files, choose an available section in this or another cabinet.</p>
@@ -140,5 +227,6 @@ export function LocationsPage() {
       </tbody></table>{visibleFiles.length === 0 && <p className="empty-state">No files in this cabinet section.</p>}</div>
       {selectedFile && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setSelectedFileNo(""); }}><section className="registry-modal location-student-modal" role="dialog" aria-modal="true" aria-labelledby="location-student-title"><button className="modal-close" type="button" aria-label="Close student record" onClick={() => setSelectedFileNo("")}>×</button><span className="public-eyebrow">PHYSICAL FILE · {selectedFile.location || "POSITION UNASSIGNED"}</span><h2 id="location-student-title">{selectedFile.studentName}</h2><div className="location-student-facts"><span>Student ID<strong>{selectedFile.studentId}</strong></span><span>Registration<strong>{selectedFile.admissionNo}</strong></span><span>School and programme<strong>{schoolNames[selectedFile.school] ?? selectedFile.school} · {selectedFile.programme}</strong></span><span>Qualification<strong>{selectedFile.level ?? "Bachelor"}</strong></span></div><h3>Registration history and cross-references</h3>{selectedFile.registrationHistory?.length ? <ol className="student-status-history">{[...selectedFile.registrationHistory].reverse().map((registration) => <li key={registration.registrationNo}><strong>{registration.registrationNo}</strong><span>{registration.school} · {registration.programme} · {registration.level}</span><small>{registration.intake} · {registration.academicStatus}{registration.endMonth ? ` · closed ${registration.endMonth}` : " · current"}{registration.crossReferenceRegistrationNo ? ` · cross-reference ${registration.crossReferenceRegistrationNo}` : ""}</small></li>)}</ol> : <p className="empty-state">No registration history is recorded.</p>}<h3>File activity</h3>{fileTimeline.length ? <ol className="location-activity">{fileTimeline.map((entry, index) => <li key={`${entry.at}-${index}`}><strong>{entry.title}</strong><span>{entry.detail}</span><small>{new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(new Date(entry.at))}</small></li>)}</ol> : <p className="location-history-note">No movement or location changes yet.</p>}<p className="location-history-note">Course registrations stay linked to this student and physical folder.</p></section></div>}
     </>}
+    {cameraOpen && <div className="modal-backdrop stocktake-camera-backdrop" role="presentation"><section className="registry-modal stocktake-camera-modal" role="dialog" aria-modal="true" aria-labelledby="stocktake-camera-title"><button className="modal-close" type="button" aria-label="Close camera scanner" onClick={stopStocktakeCamera}>×</button><h2 id="stocktake-camera-title">Scan cabinet labels</h2>{cameraError ? <p className="inline-error" role="alert">{cameraError}</p> : <><video ref={videoRef} playsInline muted aria-label="Camera barcode view" /><p>Point the camera at a file ID barcode or shelf position label. Each recognized label is added to this cabinet count.</p></>}<button className="primary-action" type="button" onClick={stopStocktakeCamera}>Done scanning</button></section></div>}
   </section>;
 }

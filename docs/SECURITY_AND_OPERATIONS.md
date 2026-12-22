@@ -12,6 +12,8 @@ Authenticated access is resolved through `get_my_registry_access()`. The databas
 
 Migration `0014_registry_audit_triggers.sql` records insert, update, and delete activity for student, discipline, location, movement, request, cabinet, staff-role, and settings tables. It stores the actor, table, row identifier, action, and changed field names. It deliberately omits student values from the audit record. Audit logs have no browser grants.
 
+Audit records are append-only under migration `0017_audit_immutability_and_student_exports.sql`, and student exports have a separate permission. The university has not supplied an approved retention schedule. Do not add automatic deletion for student records, signatures, or audit events until the records owner and university policy approve the retention periods and legal holds.
+
 ## Before real records are used
 
 ## Supabase connection check
