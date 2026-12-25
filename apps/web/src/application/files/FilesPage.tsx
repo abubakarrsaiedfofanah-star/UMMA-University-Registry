@@ -12,7 +12,7 @@ const levelOrder = (level?: string) => levels.indexOf(normalizeQualification(lev
 
 export function FilesPage() {
   const { permissions, user } = useAuth();
-  const { files, movements, demoEnabled, addFiles, updateParts, updateFileCondition } = useRegistryDemo();
+  const { files, movements, requests, demoEnabled, addFiles, updateParts, updateFileCondition } = useRegistryDemo();
   const canWrite = demoEnabled && permissions.includes("FILES_WRITE");
   const canViewStudentStatus = permissions.includes("STUDENTS_STATUS_READ");
   const [query, setQuery] = useSearchParams();
@@ -24,6 +24,9 @@ export function FilesPage() {
   const [programmeFilter, setProgrammeFilter] = useState("");
   const [levelFilter, setLevelFilter] = useState("");
   const [selectedFileNo, setSelectedFileNo] = useState("");
+  const [bulkSelection, setBulkSelection] = useState<string[]>([]);
+  const [bulkCondition, setBulkCondition] = useState<FileCondition>("GOOD");
+  const [bulkUndo, setBulkUndo] = useState<{ fileNo: string; condition: FileCondition; note: string }[]>([]);
   const selected = files.find((file) => file.fileNo === selectedFileNo) ?? null;
   const [conditionNote, setConditionNote] = useState("");
   const [conditionMessage, setConditionMessage] = useState("");
@@ -70,7 +73,29 @@ export function FilesPage() {
     setConditionMessage(result ?? `Condition saved as ${nextStatus}.`);
   }
 
+  function applyBulkCondition() {
+    if (!canWrite || !bulkSelection.length) return;
+    const eligible = bulkSelection.filter((fileNo) => !["OUT", "CLOSED", "TRANSFERRED"].includes(files.find((file) => file.fileNo === fileNo)?.fileStatus ?? ""));
+    if (!eligible.length) { setFormError("Selected files are currently out and cannot be updated."); return; }
+    if (!window.confirm(`Apply ${bulkCondition} condition to ${eligible.length} selected file(s)?`)) return;
+    const before = eligible.map((fileNo) => { const file = files.find((item) => item.fileNo === fileNo)!; return { fileNo, condition: file.conditionStatus ?? (file.fileStatus === "MISSING" ? "MISSING" : file.completeness === "INCOMPLETE" ? "INCOMPLETE" : "GOOD") as FileCondition, note: file.conditionNote ?? "" }; });
+    const failures = eligible.map((fileNo) => updateFileCondition(fileNo, bulkCondition, "Bulk condition update", user?.email ?? "Registry")).filter(Boolean);
+    setBulkSelection([]);
+    if (!failures.length) setBulkUndo(before);
+    setSavedMessage(failures.length ? `${eligible.length - failures.length} updated; ${failures.length} could not be saved.` : `${eligible.length} file condition(s) updated to ${bulkCondition}.`);
+  }
+  function undoBulkCondition() {
+    if (!bulkUndo.length || !canWrite) return;
+    if (!window.confirm(`Restore the previous condition for ${bulkUndo.length} file(s)?`)) return;
+    const failures = bulkUndo.map((item) => updateFileCondition(item.fileNo, item.condition, item.note, user?.email ?? "Registry")).filter(Boolean);
+    setSavedMessage(failures.length ? `${bulkUndo.length - failures.length} restored; ${failures.length} could not be restored.` : `Previous conditions restored for ${bulkUndo.length} file(s).`);
+    setBulkUndo([]);
+  }
+
   const selectedTimeline = selected ? [
+    ...(selected.statusHistory ?? []).map((entry) => ({ at: entry.recordedAt, title: `Student status: ${entry.status}`, detail: `Effective ${entry.effectiveMonth} · recorded by ${entry.recordedBy}` })),
+    ...(selected.conditionHistory ?? []).map((entry) => ({ at: entry.changedAt, title: `File condition: ${entry.status}`, detail: `${entry.note || "No note"} · recorded by ${entry.changedBy}` })),
+    ...requests.filter((request) => request.fileNo === selected.fileNo).map((request) => ({ at: request.requestedAt, title: `File request: ${request.status.replace("_", " ")}`, detail: `${request.requesterName} · needed by ${request.neededBy}${request.staffNote ? ` · ${request.staffNote}` : ""}` })),
     ...(selected.locationHistory ?? []).map((entry) => ({ at: entry.changedAt, title: "Location", detail: `${entry.oldLocation || "Unassigned"} â†’ ${entry.newLocation} Â· ${entry.reason}` })),
     ...movements.filter((movement) => movement.fileNo === selected.fileNo).flatMap((movement) => [
       { at: movement.dateOut, title: "Issued", detail: `${movement.borrower} Â· ${movement.office} Â· due ${movement.dateDue}` },
@@ -123,8 +148,9 @@ export function FilesPage() {
       <label className="filter-label">Qualification<select value={levelFilter} onChange={(event) => { setLevelFilter(event.target.value); setProgrammeFilter(""); }}><option value="">All qualifications</option>{levels.map((value) => <option key={value} value={value}>{QUALIFICATION_LABELS[value]}</option>)}</select></label>
     </div>
 
-    <div className="registry-table-wrap"><table className="registry-table"><thead><tr><th>Permanent file ID</th><th>Registration number</th><th>Student</th><th>School</th><th>Programme</th><th>Level</th><th>File status</th>{canViewStudentStatus && <th>Academic status</th>}<th>Completeness</th><th>Volume</th><th>Location</th><th>Scan</th><th>Actions</th></tr></thead>
-      <tbody>{rows.map((file) => <tr key={file.fileNo}><td><button className="text-action" type="button" onClick={() => setSelectedFileNo(file.fileNo)}>{file.fileNo}</button></td><td>{file.admissionNo}</td><td>{file.studentName}</td><td>{SCHOOL_CATALOG.find((item) => item.code === file.school)?.name ?? file.school}</td><td>{programmeLabel(file.programme)}</td><td>{QUALIFICATION_LABELS[file.level ?? "Bachelor"]}</td><td><span className={`status-pill status-${file.fileStatus.toLowerCase()}`}>{file.fileStatus}</span></td>{canViewStudentStatus && <td>{file.studentStatus}</td>}<td><span className={file.completeness === "INCOMPLETE" ? "status-pill completeness-incomplete" : "status-pill status-complete"}>{file.completeness}</span></td><td>V{file.volume}</td><td>{file.location || "â€”"}</td><td>{file.scanStatus}</td><td className="table-actions"><button type="button" onClick={() => setSelectedFileNo(file.fileNo)}>View</button>{permissions.includes("BARCODES_USE") && <Link to={`/app/barcodes?file=${encodeURIComponent(file.fileNo)}`}>Sticker</Link>}</td></tr>)}</tbody>
+    {canWrite && <div className="bulk-action-bar"><label><input type="checkbox" checked={rows.length > 0 && rows.every((file) => bulkSelection.includes(file.fileNo))} onChange={(event) => setBulkSelection(event.target.checked ? [...new Set([...bulkSelection, ...rows.map((file) => file.fileNo)])] : bulkSelection.filter((fileNo) => !rows.some((file) => file.fileNo === fileNo)))} /> Select visible ({bulkSelection.length} selected)</label><label>Set condition<select value={bulkCondition} onChange={(event) => setBulkCondition(event.target.value as FileCondition)}><option value="GOOD">Good</option><option value="INCOMPLETE">Incomplete</option><option value="DAMAGED">Damaged</option><option value="MISSING">Missing</option></select></label><button className="secondary-action" type="button" disabled={!bulkSelection.length} onClick={applyBulkCondition}>Update selected</button>{bulkUndo.length > 0 && <button className="secondary-action" type="button" onClick={undoBulkCondition}>Undo last bulk update</button>}</div>}
+    <div className="registry-table-wrap"><table className="registry-table"><thead><tr>{canWrite && <th>Select</th>}<th>Permanent file ID</th><th>Registration number</th><th>Student</th><th>School</th><th>Programme</th><th>Level</th><th>File status</th>{canViewStudentStatus && <th>Academic status</th>}<th>Completeness</th><th>Volume</th><th>Location</th><th>Scan</th><th>Actions</th></tr></thead>
+      <tbody>{rows.map((file) => <tr key={file.fileNo}>{canWrite && <td><input aria-label={`Select ${file.fileNo}`} type="checkbox" disabled={["OUT", "CLOSED", "TRANSFERRED"].includes(file.fileStatus)} checked={bulkSelection.includes(file.fileNo)} onChange={(event) => setBulkSelection((current) => event.target.checked ? [...new Set([...current, file.fileNo])] : current.filter((fileNo) => fileNo !== file.fileNo))} /></td>}<td><button className="text-action" type="button" onClick={() => setSelectedFileNo(file.fileNo)}>{file.fileNo}</button></td><td>{file.admissionNo}</td><td>{file.studentName}</td><td>{SCHOOL_CATALOG.find((item) => item.code === file.school)?.name ?? file.school}</td><td>{programmeLabel(file.programme)}</td><td>{QUALIFICATION_LABELS[file.level ?? "Bachelor"]}</td><td><span className={`status-pill status-${file.fileStatus.toLowerCase()}`}>{file.fileStatus}</span></td>{canViewStudentStatus && <td>{file.studentStatus}</td>}<td><span className={file.completeness === "INCOMPLETE" ? "status-pill completeness-incomplete" : "status-pill status-complete"}>{file.completeness}</span></td><td>V{file.volume}</td><td>{file.location || "—"}</td><td>{file.scanStatus}</td><td className="table-actions"><button type="button" onClick={() => setSelectedFileNo(file.fileNo)}>View</button>{permissions.includes("BARCODES_USE") && <Link to={`/app/barcodes?file=${encodeURIComponent(file.fileNo)}`}>Sticker</Link>}</td></tr>)}</tbody>
     </table>{rows.length === 0 && <p className="empty-state">{demoEnabled ? "No matching files." : "No records available."}</p>}</div>
 
     {selected && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setSelectedFileNo(""); }}>

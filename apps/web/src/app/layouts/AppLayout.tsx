@@ -3,6 +3,8 @@ import { NavLink, Outlet, useNavigate } from "react-router-dom";
 import { useAuth } from "../../services/auth/useAuth";
 import { useRegistryDemo } from "../../application/shared/RegistryDemoContext";
 import { InstallAppButton } from "../components/InstallAppButton";
+import { QuickSearch } from "../components/QuickSearch";
+import { RegistryNotifications } from "../components/RegistryNotifications";
 import "./AppLayout.css";
 
 const linkGroups = [
@@ -73,7 +75,7 @@ export function AppLayout() {
       <button className="signout" type="button" onClick={() => { closeMenu(); void handleSignOut(); }}>Sign out</button>
     </aside>
     <section className="app-content">
-      <header className="app-topbar"><span>Registry Management{roles.length > 0 && <small className="session-role">{roles.map((role) => roleLabels[role] ?? role.replace(/_/g, " ")).join(" · ")}</small>}</span><span className="app-session"><span>{user?.email ?? "Staff session"}</span>{isDemo && <strong className="demo-badge">DEMO · SAMPLE DATA</strong>}<InstallAppButton /></span></header>
+      <header className="app-topbar"><span>Registry Management{roles.length > 0 && <small className="session-role">{roles.map((role) => roleLabels[role] ?? role.replace(/_/g, " ")).join(" · ")}</small>}</span><QuickSearch /><RegistryNotifications /><span className="app-session"><span>{user?.email ?? "Staff session"}</span>{isDemo && <strong className="demo-badge">DEMO · SAMPLE DATA</strong>}<InstallAppButton /></span></header>
       <main className="app-page" id="main-content" tabIndex={-1}><Outlet /></main>
     </section>
     {idleWarning && <div className="idle-session-notice" role="alertdialog" aria-labelledby="idle-session-title" aria-describedby="idle-session-description"><strong id="idle-session-title">Session ending soon</strong><span id="idle-session-description">You’ll be signed out after 20 minutes without activity. Move or press a key to continue working.</span><button type="button" className="secondary-action" onClick={() => window.dispatchEvent(new Event("pointerdown"))}>Continue session</button></div>}

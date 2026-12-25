@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { ArrowRight } from "lucide-react";
 import { SignaturePad } from "../../application/shared/SignaturePad";
-import { useRegistryDemo, type PublicSigningDetails } from "../../application/shared/RegistryDemoContext";
+import { useRegistryDemo, type PublicRequestStatus, type PublicSigningDetails } from "../../application/shared/RegistryDemoContext";
 import { LOCAL_DEMO_ENABLED } from "../../services/auth/demo";
 import "./WebsitePages.css";
 
@@ -18,7 +18,7 @@ function readToken() {
 
 export function TrackRequestPage() {
   const token = readToken();
-  const { beginPublicRequestSigning, signPublicRequestByToken } = useRegistryDemo();
+  const { beginPublicRequestSigning, signPublicRequestByToken, lookupPublicRequestStatus } = useRegistryDemo();
   const [lookup, setLookup] = useState<PublicSigningDetails | null>(null);
   const [started, setStarted] = useState(false);
   const [remaining, setRemaining] = useState(0);
@@ -27,6 +27,10 @@ export function TrackRequestPage() {
   const [error, setError] = useState("");
   const [signed, setSigned] = useState(false);
   const [starting, setStarting] = useState(false);
+  const [requestReference, setRequestReference] = useState("");
+  const [requestEmail, setRequestEmail] = useState("");
+  const [publicStatus, setPublicStatus] = useState<PublicRequestStatus | null>(null);
+  const [statusError, setStatusError] = useState("");
 
   useEffect(() => {
     if (!lookup?.signingExpiresAt || !started) return;
@@ -55,12 +59,18 @@ export function TrackRequestPage() {
     setSigned(true);
     setError("");
   }
+  function checkStatus(event: FormEvent) {
+    event.preventDefault();
+    const result = lookupPublicRequestStatus(requestReference, requestEmail);
+    setPublicStatus(result);
+    setStatusError(result ? "" : LOCAL_DEMO_ENABLED ? "No request matched those details. Check the reference and email address." : "Online request status is not connected yet.");
+  }
 
   const minutes = Math.floor(remaining / 60);
   const seconds = String(remaining % 60).padStart(2, "0");
   return <section className="public-content-page request-file-page track-request-page" aria-labelledby="track-request-title">
     <div className="content-intro"><span className="public-eyebrow">PRIVATE REGISTRY LINK</span><h1 id="track-request-title">Sign your file request.</h1><p>This one-time link is for the person Registry approved. Opening this page does not start the timer. Press Start signing when you are ready; then you have 10 minutes to review and sign.</p></div>
-    {!token && <p className="request-confirmation track-result" role="status">This private link is missing or incomplete. Open the full link sent by Registry.</p>}
+    {!token && <form className="public-request-form status-lookup-form track-result" onSubmit={checkStatus}><h2>Check request progress</h2><p>Enter your request reference and the email address used when submitting it.</p><div className="form-grid"><label>Request reference<input required value={requestReference} onChange={(event) => setRequestReference(event.target.value)} autoComplete="off" /></label><label>Requester email<input required type="email" value={requestEmail} onChange={(event) => setRequestEmail(event.target.value)} autoComplete="email" /></label></div><button className="service-cta" type="submit" disabled={!LOCAL_DEMO_ENABLED}>Check status<ArrowRight size={17} /></button>{statusError && <p className="request-confirmation" role="alert">{statusError}</p>}{publicStatus && <div className="public-status-result" role="status"><strong>{publicStatus.fileNo}</strong><span className={`status-pill request-status-${publicStatus.status.toLowerCase()}`}>{publicStatus.status.replace("_", " ")}</span><span>Submitted {displayDate(publicStatus.requestedAt)} · needed by {displayDate(publicStatus.neededBy)}</span>{publicStatus.reservationExpiresAt && <span>Pickup deadline {displayDate(publicStatus.reservationExpiresAt)}</span>}</div>}{LOCAL_DEMO_ENABLED && <small>Demo only: this lookup checks browser-local sample data. Don’t enter real student information here.</small>}</form>}
     {token && !started && <div className="request-signing-box track-result"><strong>Ready to start?</strong><p>Your request details stay hidden until you press the button. Link previews do not start your signing time.</p><button className="service-cta" type="button" onClick={startSigning} disabled={starting || !LOCAL_DEMO_ENABLED}>{starting ? "Opening…" : "Start signing"}<ArrowRight size={17} /></button></div>}
     {token && !started && error && <p className="request-confirmation track-result" role="alert">{error}</p>}
     {started && lookup && <article className="track-result" aria-live="polite">

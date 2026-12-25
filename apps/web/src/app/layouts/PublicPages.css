@@ -269,3 +269,4 @@
 @media(prefers-reduced-motion:reduce){#public-main .service-carousel .school-slide,#public-main .service-carousel .school-slide-image{transition:none!important}}
 #public-main .school-carousel-controls{justify-content:space-between;gap:0;pointer-events:none}
 #public-main .school-carousel-controls .school-carousel-arrow{pointer-events:auto}
+#public-main .school-carousel-controls .school-carousel-dots{pointer-events:auto}

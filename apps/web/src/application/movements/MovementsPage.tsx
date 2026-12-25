@@ -50,7 +50,7 @@ export function MovementsPage() {
   const [returnConditionNote, setReturnConditionNote] = useState("");
   const [returnError, setReturnError] = useState("");
   const [reminderStatus, setReminderStatus] = useState("");
-  const [movementSearch, setMovementSearch] = useState("");
+  const [movementSearch, setMovementSearch] = useState(() => params.get("search") ?? "");
   const [movementFilter, setMovementFilter] = useState(() => params.get("status") === "OVERDUE" ? "OVERDUE" : "OPEN");
   useEffect(() => {
     if (!approvedRequest) return;
@@ -62,7 +62,7 @@ export function MovementsPage() {
     setDelegateCollecting(Boolean(approvedRequest.authorizedCollectorName));
     setDelegateName(approvedRequest.authorizedCollectorName ?? "");
   }, [approvedRequest?.requestId, approvedRequest?.borrowerSignature, approvedRequest?.authorizedCollectorName]);
-  const available = useMemo(() => files.filter((file) => file.fileStatus === "ACTIVE" || file.fileStatus === "INCOMPLETE"), [files]);
+  const available = useMemo(() => files.filter((file) => (file.fileStatus === "ACTIVE" || file.fileStatus === "INCOMPLETE") && !requests.some((request) => request.fileNo === file.fileNo && request.requestId !== requestId && ["APPROVED", "AUTHORIZED"].includes(request.status))), [files, requests, requestId]);
   const selectedIssueFile = available.find((file) => file.fileNo === fileNo);
   const needsConditionAcknowledgement = selectedIssueFile?.conditionStatus === "INCOMPLETE" || selectedIssueFile?.conditionStatus === "DAMAGED";
   const [now, setNow] = useState(Date.now());

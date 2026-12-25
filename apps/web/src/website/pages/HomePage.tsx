@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ArrowDown, ArrowRight, ArrowUpRight, Building2, BookOpen, ChevronLeft, ChevronRight, GraduationCap, HeartPulse, Landmark, Scale } from "lucide-react";
+import { ArrowDown, ArrowRight, ArrowUpRight, Building2, BookOpen, ChevronLeft, ChevronRight, GraduationCap, HeartPulse, Landmark, Pause, Play, Scale } from "lucide-react";
 import { Link } from "react-router-dom";
 import { universityAddress, universityContacts, universityPrinciples, universityServices } from "./publicInfo";
 import "./WebsitePages.css";
@@ -15,18 +15,19 @@ const schools = [
 export function HomePage() {
   const [activeSchool, setActiveSchool] = useState(0);
   const [activeService, setActiveService] = useState(0);
+  const [carouselPaused, setCarouselPaused] = useState(false);
 
   useEffect(() => {
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches || carouselPaused) return;
     const timer = window.setInterval(() => setActiveSchool((current) => (current + 1) % schools.length), 6000);
     return () => window.clearInterval(timer);
-  }, []);
+  }, [carouselPaused]);
 
   useEffect(() => {
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches || carouselPaused) return;
     const timer = window.setInterval(() => setActiveService((current) => (current + 1) % universityServices.length), 7000);
     return () => window.clearInterval(timer);
-  }, []);
+  }, [carouselPaused]);
 
   useEffect(() => {
     if (!("IntersectionObserver" in window)) return;
@@ -64,7 +65,9 @@ export function HomePage() {
         </div>)}
         <div className="school-carousel-controls" aria-label="School slides">
           <button type="button" className="school-carousel-arrow" aria-label="Previous school" onClick={() => setActiveSchool((activeSchool + schools.length - 1) % schools.length)}><ChevronLeft size={19} /></button>
+          <div className="school-carousel-dots">{schools.map((school, index) => <button type="button" key={school.title} aria-label={`Show ${school.title}`} aria-current={index === activeSchool} onClick={() => setActiveSchool(index)} />)}</div>
           <button type="button" className="school-carousel-arrow" aria-label="Next school" onClick={() => setActiveSchool((activeSchool + 1) % schools.length)}><ChevronRight size={19} /></button>
+          <button type="button" className="school-carousel-arrow" aria-label={carouselPaused ? "Resume carousel rotation" : "Pause carousel rotation"} onClick={() => setCarouselPaused((paused) => !paused)}>{carouselPaused ? <Play size={16} /> : <Pause size={16} />}</button>
         </div>
       </div>
       <p className="qualification-note"><GraduationCap size={19} /> Study options include certificates, diplomas and degrees.</p>
@@ -85,7 +88,9 @@ export function HomePage() {
         </div>)}
         <div className="school-carousel-controls" aria-label="Service slides">
           <button type="button" className="school-carousel-arrow" aria-label="Previous service" onClick={() => setActiveService((activeService + universityServices.length - 1) % universityServices.length)}><ChevronLeft size={19} /></button>
+          <div className="school-carousel-dots">{universityServices.map((service, index) => <button type="button" key={service.title} aria-label={`Show ${service.title}`} aria-current={index === activeService} onClick={() => setActiveService(index)} />)}</div>
           <button type="button" className="school-carousel-arrow" aria-label="Next service" onClick={() => setActiveService((activeService + 1) % universityServices.length)}><ChevronRight size={19} /></button>
+          <button type="button" className="school-carousel-arrow" aria-label={carouselPaused ? "Resume carousel rotation" : "Pause carousel rotation"} onClick={() => setCarouselPaused((paused) => !paused)}>{carouselPaused ? <Play size={16} /> : <Pause size={16} />}</button>
         </div>
       </div>
       <Link className="service-cta" to="/services">View services page <ArrowRight size={18} /></Link>

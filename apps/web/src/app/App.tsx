@@ -8,6 +8,7 @@ import { ContactPage } from "../website/pages/ContactPage";
 import { RequestFilePage } from "../website/pages/RequestFilePage";
 import { ReturnFilePage } from "../website/pages/ReturnFilePage";
 import { TrackRequestPage } from "../website/pages/TrackRequestPage";
+import { PrivacyPage } from "../website/pages/PrivacyPage";
 import { LoginPage } from "../application/auth/LoginPage";
 import { DashboardPage } from "../application/dashboard/DashboardPage";
 import { StudentsPage } from "../application/students/StudentsPage";
@@ -34,6 +35,7 @@ export function App() {
       <Route path="/contact" element={<ContactPage />} />
       <Route path="/request-file" element={<RequestFilePage />} />
       <Route path="/request-status" element={<TrackRequestPage />} />
+      <Route path="/privacy" element={<PrivacyPage />} />
       <Route path="/return/:token" element={<ReturnFilePage />} />
       <Route path="/authorize/:token" element={<Navigate to="/request-status" replace />} />
     </Route>

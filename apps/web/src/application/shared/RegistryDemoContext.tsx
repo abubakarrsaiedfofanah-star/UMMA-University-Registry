@@ -23,6 +23,7 @@ export type DemoFile = {
   conditionNote?: string;
   conditionCheckedAt?: string;
   conditionCheckedBy?: string;
+  conditionHistory?: { status: FileCondition; note: string; changedAt: string; changedBy: string }[];
   studentStatus: AcademicStatus;
   statusHistory?: { status: DemoFile["studentStatus"]; effectiveMonth: string; suspensionSemesters?: number; recordedAt: string; recordedBy: string }[];
   registrationHistory?: StudentRegistration[];
@@ -55,10 +56,11 @@ export type DemoMovement = {
 export type DemoFileRequest = {
   requestId: string; requesterName: string; requesterEmail: string; requesterPhone?: string; requesterWhatsAppOptIn?: boolean; fileNo: string; purpose: string;
   authorizedCollectorName?: string; authorizedCollectorEmail?: string;
-  neededBy: string; requestedAt: string; status: "NEW" | "IN_REVIEW" | "APPROVED" | "AUTHORIZED" | "FULFILLED" | "DECLINED"; staffNote?: string;
+  neededBy: string; requestedAt: string; status: "NEW" | "IN_REVIEW" | "APPROVED" | "AUTHORIZED" | "FULFILLED" | "DECLINED"; staffNote?: string; reservationExpiresAt?: string;
   signingToken?: string; linkExpiresAt?: string; linkRevokedAt?: string; linkRevokedBy?: string; signingStartedAt?: string; signingExpiresAt?: string; signingConsumedAt?: string; linkDelivery?: { channel: "EMAIL" | "WHATSAPP"; sentAt: string; sentBy: string }; accessCode?: string; borrowerSignature?: string; borrowerSignedAt?: string; borrowerSignerName?: string;
 };
 export type PublicSigningDetails = Pick<DemoFileRequest, "requestId" | "requesterName" | "fileNo" | "purpose" | "neededBy" | "status" | "authorizedCollectorName" | "signingExpiresAt">;
+export type PublicRequestStatus = Pick<DemoFileRequest, "requestId" | "fileNo" | "status" | "requestedAt" | "neededBy" | "reservationExpiresAt">;
 
 export type NewDemoFile = Pick<DemoFile, "admissionNo" | "studentName" | "programme" | "school" | "intake" | "location"> & { fileNo?: string; studentId?: string; level: QualificationLevel; year?: string; studentStatus?: AcademicStatus; disciplinaryHistory?: DisciplinaryEvent[]; registrationHistory?: StudentRegistration[] };
 export type DemoCabinet = { code: string; createdAt: string };
@@ -78,6 +80,7 @@ type RegistryDemoValue = {
   rollbackImportBatch: (id: string) => Promise<string | null>;
   addCabinet: () => string | null;
   assignFileLocation: (fileNo: string, cabinetCode?: string, sectionNumber?: number) => string | null;
+  restoreFileLocations: (locations: { fileNo: string; location: string }[]) => string | null;
   assignUnlocatedFiles: () => { assigned: number; error: string | null };
   issueFile: (fileNo: string, borrower: string, office: string, formNo: string, dueDate: string, borrowerSignature: string, issuerName: string, issuerSignature: string, returnToken: string, requestId?: string, collection?: { delegateName: string; delegateSignature: string }, borrowerEmail?: string, conditionAcknowledged?: boolean) => string | null;
   returnFile: (movementId: string, returnerName: string, returnerSignature: string, receiverName: string, receiverSignature: string, returnerRole?: "BORROWER" | "AUTHORIZED_DELEGATE", condition?: { status: FileCondition; note: string }) => string | null;
@@ -91,6 +94,7 @@ type RegistryDemoValue = {
   revokeRequestSigningLink: (requestId: string, revokedBy: string) => string | null;
   markRequestSigningLinkSent: (requestId: string, channel: "EMAIL" | "WHATSAPP", sentBy: string) => string | null;
   beginPublicRequestSigning: (token: string) => { request: PublicSigningDetails } | { error: string };
+  lookupPublicRequestStatus: (requestId: string, requesterEmail: string) => PublicRequestStatus | null;
   signPublicRequestByToken: (token: string, signerName: string, signature: string) => string | null;
   updateStudentStatus: (fileNo: string, status: DemoFile["studentStatus"], effectiveMonth: string, recordedBy: string) => void;
   addDisciplinaryEvent: (fileNo: string, event: Omit<DisciplinaryEvent, "eventId" | "recordedAt" | "recordedBy">, recordedBy: string) => void;
@@ -514,6 +518,29 @@ export function RegistryDemoProvider({ children }: { children: ReactNode }) {
     return nextLocation;
   }
 
+  function restoreFileLocations(locations: { fileNo: string; location: string }[]) {
+    if (!isDemo || !LOCAL_DEMO_ENABLED || !permissions.includes("LOCATIONS_WRITE")) return "Your account cannot change file locations.";
+    if (!locations.length) return "There are no locations to restore.";
+    const current = readStoredFiles(); const cabinetList = readStoredCabinets();
+    const restoreMap = new Map(locations.map((item) => [item.fileNo, item.location]));
+    if ([...restoreMap.values()].some((location) => location && (!/^C\d{2}-S0[1-6]-P0(?:0[1-9]|[1-5]\d|60)$/.test(location) || !cabinetList.some((cabinet) => location.startsWith(`${cabinet.code}-`))))) return "A previous location is no longer valid. No files were changed.";
+    const occupied = new Set<string>();
+    for (const file of current) {
+      const location = restoreMap.has(file.fileNo) ? restoreMap.get(file.fileNo)! : file.location;
+      if (!location) continue;
+      if (occupied.has(location)) return `Location ${location} is occupied. No files were changed.`;
+      occupied.add(location);
+    }
+    const now = new Date().toISOString();
+    const staged = current.map((file) => {
+      if (!restoreMap.has(file.fileNo)) return file;
+      const target = restoreMap.get(file.fileNo)!;
+      return { ...file, location: target, locationHistory: [...(file.locationHistory ?? []), { oldLocation: file.location, newLocation: target, changedAt: now, reason: "Restored previous shelf move" }] };
+    });
+    if (!save(staged)) return "Could not save restored locations. No files were changed.";
+    return null;
+  }
+
   function assignUnlocatedFiles() {
     if (!isDemo || !LOCAL_DEMO_ENABLED || !permissions.includes("LOCATIONS_WRITE")) return { assigned: 0, error: "Your account cannot change file locations." };
     const staged = readStoredFiles(); const cabinetList = readStoredCabinets();
@@ -680,11 +707,12 @@ export function RegistryDemoProvider({ children }: { children: ReactNode }) {
     const current = readStoredRequests();
     const request = current.find((item) => item.requestId === requestId);
     if (!request || !["NEW", "IN_REVIEW", "APPROVED"].includes(request.status)) return null;
+    if (current.some((item) => item.requestId !== requestId && item.fileNo === request.fileNo && ["APPROVED", "AUTHORIZED"].includes(item.status))) return null;
     if (request.status === "APPROVED" && request.signingToken && request.linkExpiresAt && new Date(request.linkExpiresAt).getTime() > Date.now()) return null;
     const tokenBytes = crypto.getRandomValues(new Uint8Array(32));
     const signingToken = Array.from(tokenBytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
     const linkExpiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
-    saveRequests(current.map((item) => item.requestId === requestId ? { ...item, status: "APPROVED", staffNote: staffNote.trim(), signingToken, linkExpiresAt, linkRevokedAt: undefined, linkRevokedBy: undefined, signingStartedAt: undefined, signingExpiresAt: undefined, signingConsumedAt: undefined, linkDelivery: undefined } : item));
+    saveRequests(current.map((item) => item.requestId === requestId ? { ...item, status: "APPROVED", staffNote: staffNote.trim(), reservationExpiresAt: new Date(Date.now() + 3 * 24 * 60 * 60 * 1000).toISOString(), signingToken, linkExpiresAt, linkRevokedAt: undefined, linkRevokedBy: undefined, signingStartedAt: undefined, signingExpiresAt: undefined, signingConsumedAt: undefined, linkDelivery: undefined } : item));
     return requestId;
   }
 
@@ -717,6 +745,13 @@ export function RegistryDemoProvider({ children }: { children: ReactNode }) {
     if (!request?.signingToken || !request.linkExpiresAt || new Date(request.linkExpiresAt).getTime() <= Date.now()) return "This link is expired or unavailable. Create a replacement before recording delivery.";
     saveRequests(current.map((item) => item.requestId === requestId ? { ...item, linkDelivery: { channel, sentAt: new Date().toISOString(), sentBy: sentBy.trim().slice(0, 160) || "Registry" } } : item));
     return null;
+  }
+
+  function lookupPublicRequestStatus(requestId: string, requesterEmail: string) {
+    if (!LOCAL_DEMO_ENABLED || !requestId.trim() || !requesterEmail.trim()) return null;
+    const request = readStoredRequests().find((item) => item.requestId.toLowerCase() === requestId.trim().toLowerCase() && item.requesterEmail.toLowerCase() === requesterEmail.trim().toLowerCase());
+    if (!request) return null;
+    return { requestId: request.requestId, fileNo: request.fileNo, status: request.status, requestedAt: request.requestedAt, neededBy: request.neededBy, reservationExpiresAt: request.reservationExpiresAt };
   }
 
   function beginPublicRequestSigning(token: string) {
@@ -796,7 +831,7 @@ export function RegistryDemoProvider({ children }: { children: ReactNode }) {
     if (file.fileStatus === "OUT" || file.fileStatus === "CLOSED" || file.fileStatus === "TRANSFERRED") return "Return or reopen this file before changing its condition.";
     if (status === "DAMAGED" && !note.trim()) return "Add a short note describing the damage.";
     const now = new Date().toISOString();
-    save(readStoredFiles().map((item) => item.fileNo !== fileNo ? item : { ...item, conditionStatus: status, conditionNote: note.trim() || undefined, conditionCheckedAt: now, conditionCheckedBy: checkedBy.trim() || "Registry", fileStatus: status === "MISSING" ? "MISSING" : status === "GOOD" ? (item.parts.length === 6 ? "ACTIVE" : "INCOMPLETE") : "INCOMPLETE" }));
+    save(readStoredFiles().map((item) => item.fileNo !== fileNo ? item : { ...item, conditionStatus: status, conditionNote: note.trim() || undefined, conditionCheckedAt: now, conditionCheckedBy: checkedBy.trim() || "Registry", conditionHistory: [...(item.conditionHistory ?? []), { status, note: note.trim(), changedAt: now, changedBy: checkedBy.trim() || "Registry" }], fileStatus: status === "MISSING" ? "MISSING" : status === "GOOD" ? (item.parts.length === 6 ? "ACTIVE" : "INCOMPLETE") : "INCOMPLETE" }));
     return null;
   }
 
@@ -805,7 +840,7 @@ export function RegistryDemoProvider({ children }: { children: ReactNode }) {
   const visibleMovements = demoEnabled && permissions.includes("MOVEMENTS_READ") ? movements : [];
   const visibleRequests = demoEnabled && permissions.includes("FILE_REQUESTS_READ") ? requests : [];
   const visibleCabinets = demoEnabled && permissions.includes("LOCATIONS_READ") ? cabinets : [];
-  return <RegistryDemoContext.Provider value={{ files: visibleFiles, movements: visibleMovements, requests: visibleRequests, cabinets: visibleCabinets, demoEnabled, importBatches: isDemo ? importBatches : [], createDemoBackup, restoreDemoBackup, addFiles, importFilesBatch, rollbackImportBatch, addCabinet, assignFileLocation, assignUnlocatedFiles, issueFile, returnFile, recordMovementReminder, getPublicReturnMovement, signPublicReturn, addFileRequest, updateFileRequest, approveFileRequest, renewRequestSigningLink, revokeRequestSigningLink, markRequestSigningLinkSent, beginPublicRequestSigning, signPublicRequestByToken, updateStudentStatus, addDisciplinaryEvent, updateScanStatus, updateParts, updateFileCondition }}>{children}</RegistryDemoContext.Provider>;
+  return <RegistryDemoContext.Provider value={{ files: visibleFiles, movements: visibleMovements, requests: visibleRequests, cabinets: visibleCabinets, demoEnabled, importBatches: isDemo ? importBatches : [], createDemoBackup, restoreDemoBackup, addFiles, importFilesBatch, rollbackImportBatch, addCabinet, assignFileLocation, restoreFileLocations, assignUnlocatedFiles, issueFile, returnFile, recordMovementReminder, getPublicReturnMovement, signPublicReturn, addFileRequest, updateFileRequest, approveFileRequest, renewRequestSigningLink, revokeRequestSigningLink, markRequestSigningLinkSent, beginPublicRequestSigning, lookupPublicRequestStatus, signPublicRequestByToken, updateStudentStatus, addDisciplinaryEvent, updateScanStatus, updateParts, updateFileCondition }}>{children}</RegistryDemoContext.Provider>;
 }
 
 export function useRegistryDemo() {
