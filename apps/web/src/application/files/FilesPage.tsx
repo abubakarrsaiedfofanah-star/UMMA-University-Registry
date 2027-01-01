@@ -19,6 +19,7 @@ export function FilesPage() {
   const canViewStudentStatus = permissions.includes("STUDENTS_STATUS_READ");
   const [query, setQuery] = useSearchParams();
   const location = useLocation();
+  const requestedFileNo = query.get("file") ?? "";
   const [search, setSearch] = useState(query.get("search") ?? "");
   const [status, setStatus] = useState(query.get("status") ?? "");
   const [completeness, setCompleteness] = useState(query.get("completeness") ?? "");
@@ -77,11 +78,12 @@ export function FilesPage() {
 
   const programmes = useMemo(() => programmesFor(schoolFilter || undefined, levelFilter || undefined), [schoolFilter, levelFilter]);
   const rows = useMemo(() => files.filter((file) => {
+    if (requestedFileNo && file.fileNo.trim().toUpperCase() !== requestedFileNo.trim().toUpperCase()) return false;
     const registrations = canViewStudentStatus ? (file.registrationHistory ?? []).map((item) => item.registrationNo).join(" ") : "";
     const movementDetails = movements.filter((movement) => movement.fileNo === file.fileNo).map((movement) => `${movement.borrower} ${movement.office} ${movement.movementId}`).join(" ");
     const matchesSearch = `${file.fileNo} ${file.studentId ?? ""} ${file.studentName} ${file.admissionNo} ${registrations} ${file.programme} ${file.location} ${file.school} ${file.conditionStatus ?? ""} ${movementDetails}`.toLowerCase().includes(search.trim().toLowerCase());
     return matchesSearch && (!status || file.fileStatus === status) && (!completeness || file.completeness === completeness) && (!schoolFilter || file.school === schoolFilter) && (!programmeFilter || programmeMatches(file.programme, programmeFilter)) && (!levelFilter || normalizeQualification(file.level ?? "Bachelor") === levelFilter);
-  }).sort((a, b) => a.school.localeCompare(b.school) || a.programme.localeCompare(b.programme) || levelOrder(a.level) - levelOrder(b.level) || a.admissionNo.localeCompare(b.admissionNo, undefined, { numeric: true })), [files, movements, search, status, completeness, schoolFilter, programmeFilter, levelFilter]);
+  }).sort((a, b) => a.school.localeCompare(b.school) || a.programme.localeCompare(b.programme) || levelOrder(a.level) - levelOrder(b.level) || a.admissionNo.localeCompare(b.admissionNo, undefined, { numeric: true })), [files, movements, search, status, completeness, schoolFilter, programmeFilter, levelFilter, requestedFileNo]);
 
   function updateSearch(value: string) {
     setSearch(value);

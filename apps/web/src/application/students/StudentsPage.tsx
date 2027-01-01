@@ -76,7 +76,7 @@ function jsonColumn<T>(value: string, label: string): T | undefined {
 function normalizedPersonName(value: string) { return value.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim(); }
 
 export function StudentsPage() {
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const { user, permissions } = useAuth();
   const { files, cabinets, movements, demoEnabled, importBatches, rollbackImportBatch, importFilesBatch, updateStudentStatus, addDisciplinaryEvent, addFiles } = useRegistryDemo();
   const canViewStatus = permissions.includes("STUDENTS_STATUS_READ");
@@ -112,6 +112,15 @@ export function StudentsPage() {
   const [softcopiesLoaded, setSoftcopiesLoaded] = useState(false);
   const [csvLocationPlan, setCsvLocationPlan] = useState<{ registrationNo: string; location: string | null }[]>([]);
   const selected = files.find((file) => file.fileNo === selectedFileNo);
+  const requestedFileNo = searchParams.get("file") ?? "";
+  useEffect(() => {
+    const requested = files.find((file) => file.fileNo.trim().toUpperCase() === requestedFileNo.trim().toUpperCase());
+    if (!requestedFileNo || !requested) return;
+    setSelectedFileNo(requested.fileNo);
+    setStatus(requested.studentStatus);
+    setEffectiveMonth(new Date().toISOString().slice(0, 7));
+    setSaved(false);
+  }, [files, requestedFileNo]);
   useEffect(() => {
     if (!permissions.includes("ARCHIVE_READ")) return;
     let active = true;
@@ -164,13 +173,14 @@ export function StudentsPage() {
   const newProgrammeOptions = programmesFor(newSchool, newLevel);
 
   const rows = useMemo(() => files.filter((file) => {
+    if (requestedFileNo && file.fileNo.trim().toUpperCase() !== requestedFileNo.trim().toUpperCase()) return false;
     const priorNumbers = canViewStatus ? (file.registrationHistory ?? []).map((registration) => registration.registrationNo).join(" ") : "";
     const discipline = (file.disciplinaryHistory ?? []).map((event) => event.action).join(" ");
     const haystack = `${file.studentName} ${file.admissionNo} ${file.programme} ${file.intake} ${file.studentStatus} ${priorNumbers} ${canViewStatus ? discipline : ""}`.toLowerCase();
     const latestAction = file.disciplinaryHistory?.at(-1)?.action;
     const statusMatches = !statusFilter || (statusFilter === "SUSPENDED" || statusFilter === "EXPELLED" ? latestAction === statusFilter && (statusFilter !== "SUSPENDED" || !suspensionPeriodFilter || String(file.disciplinaryHistory?.at(-1)?.suspensionSemesters ?? "") === suspensionPeriodFilter) : file.studentStatus === statusFilter);
     return haystack.includes(search.toLowerCase()) && statusMatches;
-  }).sort((a, b) => a.school.localeCompare(b.school) || a.programme.localeCompare(b.programme) || levelOrder(a.level) - levelOrder(b.level) || a.admissionNo.localeCompare(b.admissionNo, undefined, { numeric: true })), [files, search, statusFilter, suspensionPeriodFilter, canViewStatus]);
+  }).sort((a, b) => a.school.localeCompare(b.school) || a.programme.localeCompare(b.programme) || levelOrder(a.level) - levelOrder(b.level) || a.admissionNo.localeCompare(b.admissionNo, undefined, { numeric: true })), [files, search, statusFilter, suspensionPeriodFilter, canViewStatus, requestedFileNo]);
   const csvMatchIndex = useMemo(() => {
     const byFile = new Map<string, (typeof files)[number]>(); const byId = new Map<string, (typeof files)[number]>(); const byRegistration = new Map<string, (typeof files)[number]>(); const byName = new Map<string, (typeof files)[number]>();
     for (const file of files) {
@@ -421,7 +431,7 @@ export function StudentsPage() {
     const link = document.createElement("a"); link.href = url; link.download = "umma-student-import-template.xls"; link.click(); window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
-  function closeHistory() { setSelectedFileNo(""); setSaved(false); }
+  function closeHistory() { setSelectedFileNo(""); setSaved(false); if (searchParams.has("file")) { const next = new URLSearchParams(searchParams); next.delete("file"); setSearchParams(next, { replace: true }); } }
 
   return <section className="registry-page" aria-labelledby="page-title">
     <div className="registry-heading"><h1 id="page-title">Student records</h1><div className="registry-actions">{permissions.includes("FILES_WRITE") && <Link className="secondary-action" to="/app/files#new-file">Add one</Link>}{permissions.includes("STUDENTS_EXPORT") && <><button className="secondary-action" type="button" onClick={downloadExcelSheet}>Export filtered Excel</button><button className="secondary-action" type="button" onClick={() => downloadCsv(rows, "umma-students-filtered.csv")}>Export filtered CSV</button><button className="secondary-action" type="button" onClick={() => downloadCsv()}>Full CSV backup</button></>}</div></div>
