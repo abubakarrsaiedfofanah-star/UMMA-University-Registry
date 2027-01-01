@@ -1,4 +1,5 @@
 .locations-page .cabinet-picker{min-width:190px}
+.single-move-reason{display:grid;gap:5px;max-width:560px;color:#34445d;font-size:13px;font-weight:700}.single-move-reason span{color:#64748b;font-size:12px;font-weight:400}.single-move-reason input{min-height:40px;padding:9px 11px;border:1px solid #cbd5e1;border-radius:8px;background:#fff;color:#26364d;font:inherit;font-weight:400}.single-move-reason input:focus-visible{outline:3px solid #d5ad52;outline-offset:1px}
 .locations-page .cabinet-picker{display:none!important}
 .cabinet-select-panel{display:flex;align-items:center;justify-content:space-between;gap:20px;padding:17px 19px;border:1px solid #cfdae7;border-left:4px solid #58b947;border-radius:12px;background:#fff;box-shadow:0 7px 20px #132e5709}
 .cabinet-select-panel>div{display:grid;gap:4px}.cabinet-select-panel strong{color:#132e57;font-size:16px}.cabinet-select-panel span{color:#60728a;font-size:13px}

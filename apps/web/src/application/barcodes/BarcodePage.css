@@ -1,4 +1,6 @@
 .barcode-page{gap:20px}
+.barcode-page,.barcode-workspace,.barcode-controls{box-sizing:border-box;min-width:0;max-width:100%}
+.barcode-workspace,.barcode-controls,.barcode-scanner{width:100%}
 .barcode-kicker{margin:0 0 4px;color:#b38b34;font-size:11px;font-weight:800;letter-spacing:.15em}
 .barcode-workspace{display:grid;grid-template-columns:minmax(270px,360px) minmax(0,1fr);align-items:start;gap:22px}
 .barcode-controls{max-width:none;align-content:start;gap:17px}
@@ -7,7 +9,8 @@
 .sticker-type-tabs button{min-height:37px;padding:7px 6px;border:1px solid transparent;border-radius:7px;background:transparent;color:#546983;font:inherit;font-size:12px;font-weight:750;cursor:pointer}
 .sticker-type-tabs button[aria-pressed=true]{border-color:#d7e0ea;background:#fff;color:#132e57;box-shadow:0 2px 5px #102a5610}
 .sticker-type-tabs button:disabled{opacity:.42;cursor:not-allowed}
-.sticker-preview{position:relative;display:flex;width:min(100%,540px);aspect-ratio:70/36;flex-direction:column;align-items:center;justify-content:center;gap:5px;overflow:hidden;padding:clamp(14px,2.2vw,24px);border:1px solid #d7e1eb;border-top:3px solid #132e57;border-radius:12px;background:#fff;color:#132e57;box-shadow:0 16px 42px #132e5715;text-align:center}
+.sticker-preview{position:relative;box-sizing:border-box;display:flex;width:min(100%,540px);min-height:216px;aspect-ratio:70/36;flex-direction:column;align-items:center;justify-content:center;gap:3px;overflow:hidden;padding:12px 16px;border:1px solid #d7e1eb;border-top:3px solid #132e57;border-radius:12px;background:#fff;color:#132e57;box-shadow:0 16px 42px #132e5715;text-align:center}
+.sticker-preview{user-select:none;-webkit-user-select:none}
 .sticker-preview::after{position:absolute;right:0;bottom:0;left:0;height:3px;background:#58b947;content:""}
 .sticker-brand{display:flex;width:100%;align-items:center;gap:8px;text-align:left}
 .sticker-brand img{width:28px;height:28px;object-fit:contain}
@@ -15,6 +18,7 @@
 .sticker-brand strong{font-size:11px;letter-spacing:.11em}
 .sticker-brand small{color:#677b91;font-size:8px;font-weight:700;letter-spacing:.12em}
 .sticker-brand>b{margin-left:auto;padding:5px 7px;border-radius:5px;background:#edf4fb;color:#315981;font-size:8px;letter-spacing:.08em}
+.sticker-brand>b.is-overdue,.print-brand>b.is-overdue{background:#fff0ee;color:#a13228}
 .sticker-preview-barcode{display:flex;width:100%;min-height:34px;align-items:center;justify-content:center;overflow:hidden}
 .sticker-preview-barcode svg{display:block;width:auto;max-width:100%;height:42px}
 .sticker-primary-code{max-width:100%;overflow:hidden;color:#132e57;font-size:clamp(17px,2.3vw,24px);font-weight:900;letter-spacing:.035em;text-overflow:ellipsis;white-space:nowrap}
@@ -36,6 +40,7 @@
   .print-brand strong{font-size:6.4pt!important;letter-spacing:.08em!important}
   .print-brand small{color:#52677a!important;font-size:4.6pt!important;font-weight:700!important;letter-spacing:.1em!important}
   .print-brand>b{margin-left:auto!important;padding:1mm 1.3mm!important;border-radius:1mm!important;background:#edf4fb!important;color:#315981!important;font-size:4.7pt!important;letter-spacing:.05em!important}
+  .print-brand>b.is-overdue{background:#fff0ee!important;color:#a13228!important}
   .print-sheet svg{display:block!important;width:auto!important;max-width:63mm!important;height:9mm!important;max-height:9mm!important;flex:none!important}
   .print-primary-code{max-width:100%!important;overflow:hidden!important;color:#102a45!important;font-size:10.5pt!important;font-weight:900!important;letter-spacing:.025em!important;text-overflow:ellipsis!important;white-space:nowrap!important}
   .print-sheet>span{max-width:100%!important;overflow:hidden!important;color:#253f59!important;font-size:6pt!important;font-weight:700!important;letter-spacing:.025em!important;text-overflow:ellipsis!important;white-space:nowrap!important}
@@ -45,7 +50,9 @@
 }
 @media(max-width:800px){.barcode-workspace{grid-template-columns:1fr}.barcode-controls{width:100%}.sticker-preview{width:min(100%,560px);justify-self:center}}
 @media(max-width:480px){.barcode-page{gap:14px}.sticker-preview{padding:12px;gap:3px}.sticker-brand img{width:22px;height:22px}.sticker-brand strong{font-size:9px}.sticker-brand small{font-size:7px}.sticker-preview-barcode svg{height:24px}.sticker-meta{font-size:8px}.sticker-caption{font-size:7px}.sticker-actions{display:grid;grid-template-columns:1fr 1fr}.sticker-actions>*{width:100%}}
-.barcode-scanner{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:9px 12px;padding:12px;border:1px solid #dbe5ef;border-radius:10px;background:#f8fafc}
+.barcode-scanner{box-sizing:border-box;min-width:0;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:9px 12px;padding:12px;border:1px solid #dbe5ef;border-radius:10px;background:#f8fafc}
 .barcode-scanner>div{display:grid;gap:3px}.barcode-scanner>div strong{color:#17345b;font-size:13px}.barcode-scanner>div span{color:#64748b;font-size:11px}.barcode-camera-preview{grid-column:1/-1;width:100%;max-height:300px;border-radius:8px;background:#0b1726;object-fit:cover}.barcode-scanner>.inline-error,.barcode-scanner>.inline-success{grid-column:1/-1;margin:0;font-size:12px}.barcode-quick-actions{display:flex;flex-wrap:wrap;gap:8px}.barcode-quick-actions>*{min-height:38px;font-size:12px}
+.barcode-camera-preview[hidden]{display:none}
+.barcode-scanner>.scanner-help{grid-column:1/-1;margin:0;padding:10px 12px;border:1px solid #dbe5ef;border-radius:8px;background:#fff;color:#526781;font-size:12px;line-height:1.5}
 @media(max-width:520px){.barcode-scanner{grid-template-columns:1fr}.barcode-scanner>.secondary-action{width:100%}.barcode-quick-actions{display:grid;grid-template-columns:1fr 1fr}.barcode-quick-actions>*{width:100%;padding-inline:8px}}
 .barcode-lookup-summary{display:grid;gap:4px;margin-top:12px;padding:13px 15px;border:1px solid #d6e1ed;border-radius:9px;background:#f8fafc;color:#536b86;font-size:13px}.barcode-lookup-summary strong{color:#173a60;font-size:15px}.barcode-lookup-summary b{margin-top:3px;color:#984b00}.barcode-lookup-summary.is-alert{border-color:#efaaa0;background:#fff4f2}.barcode-lookup-summary.is-alert b{color:#a3261c}

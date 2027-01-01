@@ -14,10 +14,10 @@ function nextScheduleDate(date: Date, frequency: ReportSchedule["frequency"]) { 
 function downloadCsv(name: string, rows: Record<string, string | number | boolean | undefined>[]) {
   if (!rows.length) return;
   const columns = Object.keys(rows[0]);
-  const escape = (value: unknown) => `"${String(value ?? "").replace(/"/g, '""')}"`;
+  const escape = (value: unknown) => { const text = String(value ?? ""); const safe = /^[\u0000-\u0020]*[=+\-@]/.test(text) ? `'${text}` : text; return `"${safe.replace(/"/g, '""')}"`; };
   const csv = [columns.map(escape).join(","), ...rows.map((row) => columns.map((column) => escape(row[column])).join(","))].join("\r\n");
   const url = URL.createObjectURL(new Blob(["\uFEFF", csv], { type: "text/csv;charset=utf-8" }));
-  const anchor = document.createElement("a"); anchor.href = url; anchor.download = name; anchor.click(); URL.revokeObjectURL(url);
+  const anchor = document.createElement("a"); anchor.href = url; anchor.download = name; document.body.append(anchor); anchor.click(); anchor.remove(); window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 export function ReportsPage() {
@@ -32,6 +32,7 @@ export function ReportsPage() {
   const [name, setName] = useState("");
   const [saved, setSaved] = useState(readSaved);
   const [schedules, setSchedules] = useState(readSchedules);
+  const [feedback, setFeedback] = useState("");
   const [frequency, setFrequency] = useState<ReportSchedule["frequency"]>("WEEKLY");
   const allowed: ReportType[] = [permissions.includes("FILES_READ") ? "files" : null, permissions.includes("MOVEMENTS_READ") ? "movements" : null, permissions.includes("FILE_REQUESTS_READ") ? "requests" : null].filter((item): item is ReportType => Boolean(item));
   const visibleFiles = useMemo(() => files.filter((item) => `${item.fileNo} ${item.admissionNo} ${item.studentName} ${item.location} ${item.fileStatus}`.toLowerCase().includes(query.toLowerCase()) && (!status || item.fileStatus === status) && (!school || item.school === school)), [files, query, school, status]);
@@ -41,9 +42,11 @@ export function ReportsPage() {
   function saveReport() {
     if (!name.trim()) return;
     const next = [{ id: crypto.randomUUID(), name: name.trim(), type, query, status, school, from, to }, ...saved].slice(0, 30);
-    setSaved(next); localStorage.setItem(storageKey, JSON.stringify(next)); setName("");
+    try { localStorage.setItem(storageKey, JSON.stringify(next)); }
+    catch { setFeedback("Could not save this report. Browser storage may be full; existing saved reports were kept."); return; }
+    setSaved(next); setName(""); setFeedback("Report setup saved in this browser.");
   }
-  function removeReport(id: string) { const next = saved.filter((item) => item.id !== id); setSaved(next); localStorage.setItem(storageKey, JSON.stringify(next)); }
+  function removeReport(id: string) { const next = saved.filter((item) => item.id !== id); try { localStorage.setItem(storageKey, JSON.stringify(next)); } catch { setFeedback("Could not remove the saved report because browser storage is unavailable."); return; } setSaved(next); setFeedback("Saved report removed."); }
   function exportReport() {
     if (!demoEnabled) return;
     if (type === "files") downloadCsv(`registry-files-${new Date().toISOString().slice(0, 10)}.csv`, visibleFiles.map((file) => ({ fileNo: file.fileNo, registrationNo: file.admissionNo, studentName: file.studentName, school: file.school, programme: file.programme, status: file.fileStatus, location: file.location, completeness: file.completeness, scanStatus: file.scanStatus })));
@@ -59,15 +62,19 @@ export function ReportsPage() {
     if (!name.trim() || !demoEnabled) return;
     const nextAt = nextScheduleDate(new Date(), frequency).toISOString();
     const next: ReportSchedule[] = [{ id: crypto.randomUUID(), name: name.trim(), type, query, status, school, from, to, frequency, nextAt, active: true }, ...schedules].slice(0, 30);
-    setSchedules(next); localStorage.setItem(scheduleKey, JSON.stringify(next)); setName("");
+    try { localStorage.setItem(scheduleKey, JSON.stringify(next)); }
+    catch { setFeedback("Could not save this schedule. Browser storage may be full; existing schedules were kept."); return; }
+    setSchedules(next); setName(""); setFeedback("Schedule saved in this browser. It runs only while this demo is open.");
   }
   function runScheduleNow(schedule: ReportSchedule) {
     if (!demoEnabled) return;
     const rows = rowsFor(schedule);
-    if (rows.length) downloadCsv(`registry-${schedule.type}-${new Date().toISOString().slice(0, 10)}.csv`, rows);
+    if (!rows.length) { setFeedback("This report has no matching rows to export."); return; }
+    downloadCsv(`registry-${schedule.type}-${new Date().toISOString().slice(0, 10)}.csv`, rows);
     const now = new Date(); const nextAt = nextScheduleDate(now, schedule.frequency).toISOString();
     const next = schedules.map((item) => item.id === schedule.id ? { ...item, lastRun: now.toISOString(), nextAt } : item);
-    setSchedules(next); localStorage.setItem(scheduleKey, JSON.stringify(next));
+    try { localStorage.setItem(scheduleKey, JSON.stringify(next)); setSchedules(next); setFeedback(`Exported ${rows.length} row(s) from ${schedule.name}.`); }
+    catch { setFeedback(`Exported ${rows.length} row(s), but could not update the schedule history.`); }
   }
   useEffect(() => {
     if (!demoEnabled) return;
@@ -83,10 +90,12 @@ export function ReportsPage() {
     };
     check(); const timer = window.setInterval(check, 60_000); return () => window.clearInterval(timer);
   }, [demoEnabled, files, movements, requests, permissions]);
-  function toggleSchedule(id: string) { const next = schedules.map((item) => item.id === id ? { ...item, active: !item.active } : item); setSchedules(next); localStorage.setItem(scheduleKey, JSON.stringify(next)); }
-  function deleteSchedule(id: string) { const next = schedules.filter((item) => item.id !== id); setSchedules(next); localStorage.setItem(scheduleKey, JSON.stringify(next)); }
+  function toggleSchedule(id: string) { const next = schedules.map((item) => item.id === id ? { ...item, active: !item.active } : item); try { localStorage.setItem(scheduleKey, JSON.stringify(next)); } catch { setFeedback("Could not update the schedule. No change was made."); return; } setSchedules(next); setFeedback("Schedule updated."); }
+  function deleteSchedule(id: string) { const next = schedules.filter((item) => item.id !== id); try { localStorage.setItem(scheduleKey, JSON.stringify(next)); } catch { setFeedback("Could not delete the schedule. No change was made."); return; } setSchedules(next); setFeedback("Schedule deleted."); }
   return <section className="registry-page" aria-labelledby="page-title">
     <div className="registry-heading"><div><h1 id="page-title">Reports</h1><p className="registry-subtitle">Filter a register, save the report setup, then export the matching rows.</p></div></div>
+    {!allowed.length && <p className="empty-state" role="status">Your role has no student file, movement, or file request report access.</p>}
+    {feedback && <p className={feedback.startsWith("Could not") ? "inline-error" : "inline-success"} role="status" aria-live="polite">{feedback}</p>}
     <section className="role-panel saved-report-builder" aria-label="Build a report">
       <div className="form-grid"><label>Register<select value={type} onChange={(event) => setType(event.target.value as ReportType)}>{allowed.map((value) => <option key={value} value={value}>{value === "files" ? "Student files" : value === "movements" ? "File movements" : "File requests"}</option>)}</select></label><label>Search filter<input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Name, file number, status, office…" /></label></div>
       <div className="form-grid"><label>Status<select value={status} onChange={(event) => setStatus(event.target.value)}><option value="">All statuses</option>{(type === "files" ? ["ACTIVE", "OUT", "INCOMPLETE", "MISSING", "CLOSED", "RECONSTRUCTED", "TRANSFERRED"] : type === "movements" ? ["OUT", "OVERDUE", "RETURNED"] : ["NEW", "IN_REVIEW", "APPROVED", "AUTHORIZED", "FULFILLED", "DECLINED"]).map((value) => <option key={value} value={value}>{value.replace("_", " ")}</option>)}</select></label>{type === "files" ? <label>School<select value={school} onChange={(event) => setSchool(event.target.value)}><option value="">All schools</option>{[...new Set(files.map((file) => file.school))].sort().map((value) => <option key={value} value={value}>{value}</option>)}</select></label> : <><label>From<input type="date" value={from} onChange={(event) => setFrom(event.target.value)} /></label><label>To<input type="date" value={to} onChange={(event) => setTo(event.target.value)} /></label></>}</div>

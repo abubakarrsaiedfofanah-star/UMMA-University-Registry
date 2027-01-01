@@ -79,7 +79,7 @@ type RegistryDemoValue = {
   importFilesBatch: (files: NewDemoFile[], actor: string) => Promise<{ created: number; updated: number; placed: number; error: string | null; batchId?: string; historyError?: string }>;
   rollbackImportBatch: (id: string) => Promise<string | null>;
   addCabinet: () => string | null;
-  assignFileLocation: (fileNo: string, cabinetCode?: string, sectionNumber?: number) => string | null;
+  assignFileLocation: (fileNo: string, cabinetCode?: string, sectionNumber?: number, moveReason?: string) => string | null;
   restoreFileLocations: (locations: { fileNo: string; location: string }[]) => string | null;
   assignUnlocatedFiles: () => { assigned: number; error: string | null };
   issueFile: (fileNo: string, borrower: string, office: string, formNo: string, dueDate: string, borrowerSignature: string, issuerName: string, issuerSignature: string, returnToken: string, requestId?: string, collection?: { delegateName: string; delegateSignature: string }, borrowerEmail?: string, conditionAcknowledged?: boolean) => string | null;
@@ -88,7 +88,7 @@ type RegistryDemoValue = {
   getPublicReturnMovement: (token: string) => Pick<DemoMovement, "movementId" | "fileNo" | "borrower" | "dateDue" | "returnerName" | "returnerSignature"> | null;
   signPublicReturn: (token: string, returnerName: string, returnerSignature: string, returnerRole?: "BORROWER" | "AUTHORIZED_DELEGATE") => string | null;
   addFileRequest: (request: Omit<DemoFileRequest, "requestId" | "requestedAt" | "status" | "accessCode">) => { requestId: string } | string;
-  updateFileRequest: (requestId: string, status: DemoFileRequest["status"], staffNote: string) => void;
+  updateFileRequest: (requestId: string, status: DemoFileRequest["status"], staffNote: string) => string | null;
   approveFileRequest: (requestId: string, staffNote: string) => string | null;
   renewRequestSigningLink: (requestId: string) => string | null;
   revokeRequestSigningLink: (requestId: string, revokedBy: string) => string | null;
@@ -98,7 +98,7 @@ type RegistryDemoValue = {
   signPublicRequestByToken: (token: string, signerName: string, signature: string) => string | null;
   updateStudentStatus: (fileNo: string, status: DemoFile["studentStatus"], effectiveMonth: string, recordedBy: string) => void;
   addDisciplinaryEvent: (fileNo: string, event: Omit<DisciplinaryEvent, "eventId" | "recordedAt" | "recordedBy">, recordedBy: string) => void;
-  updateScanStatus: (fileNo: string, status: DemoFile["scanStatus"]) => void;
+  updateScanStatus: (fileNo: string, status: DemoFile["scanStatus"]) => boolean;
   updateParts: (fileNo: string, parts: string[]) => void;
   updateFileCondition: (fileNo: string, status: FileCondition, note: string, checkedBy: string) => string | null;
 };
@@ -280,6 +280,19 @@ export function RegistryDemoProvider({ children }: { children: ReactNode }) {
     setFiles(next);
     return true;
   }
+  function commitDemoStorage(records: Record<string, string>) {
+    let previous: Record<string, string | null> = {};
+    try {
+      previous = Object.fromEntries(Object.keys(records).map((key) => [key, localStorage.getItem(key)]));
+      for (const [key, value] of Object.entries(records)) localStorage.setItem(key, value);
+      return true;
+    } catch {
+      for (const [key, value] of Object.entries(previous)) {
+        try { value === null ? localStorage.removeItem(key) : localStorage.setItem(key, value); } catch { /* Best-effort rollback when browser storage is full. */ }
+      }
+      return false;
+    }
+  }
   async function importFilesBatch(input: NewDemoFile[], actor: string) {
     const before = readStoredFiles();
     const result = addFiles(input);
@@ -352,20 +365,26 @@ export function RegistryDemoProvider({ children }: { children: ReactNode }) {
     return null;
   }
   function saveMovements(next: DemoMovement[]) {
-    if (!isDemo || !LOCAL_DEMO_ENABLED) return;
+    if (!isDemo || !LOCAL_DEMO_ENABLED) return false;
+    try { localStorage.setItem(MOVEMENTS_KEY, JSON.stringify(next)); }
+    catch { return false; }
     setMovements(next);
-    localStorage.setItem(MOVEMENTS_KEY, JSON.stringify(next));
+    return true;
   }
   function saveRequests(next: DemoFileRequest[]) {
-    if (!LOCAL_DEMO_ENABLED) return;
+    if (!LOCAL_DEMO_ENABLED) return false;
+    try { localStorage.setItem(REQUESTS_KEY, JSON.stringify(next)); }
+    catch { return false; }
     setRequests(next);
-    localStorage.setItem(REQUESTS_KEY, JSON.stringify(next));
+    return true;
   }
 
   function saveCabinets(next: DemoCabinet[]) {
-    if (!isDemo || !LOCAL_DEMO_ENABLED) return;
+    if (!isDemo || !LOCAL_DEMO_ENABLED) return false;
+    try { localStorage.setItem(CABINETS_KEY, JSON.stringify(next)); }
+    catch { return false; }
     setCabinets(next);
-    localStorage.setItem(CABINETS_KEY, JSON.stringify(next));
+    return true;
   }
 
   function addFiles(input: NewDemoFile[]) {
@@ -497,15 +516,17 @@ export function RegistryDemoProvider({ children }: { children: ReactNode }) {
     const current = readStoredCabinets();
     const number = Math.max(0, ...current.map((cabinet) => Number(cabinet.code.match(/^C(\d+)$/)?.[1] ?? 0))) + 1;
     const code = `C${String(number).padStart(2, "0")}`;
-    saveCabinets([...current, { code, createdAt: new Date().toISOString() }]);
+    if (!saveCabinets([...current, { code, createdAt: new Date().toISOString() }])) return "Could not add the cabinet. Browser storage may be full.";
     return code;
   }
 
-  function assignFileLocation(fileNo: string, cabinetCode?: string, sectionNumber?: number) {
+  function assignFileLocation(fileNo: string, cabinetCode?: string, sectionNumber?: number, moveReason?: string) {
     if (!isDemo || !LOCAL_DEMO_ENABLED || !permissions.includes("LOCATIONS_WRITE")) return "Your account cannot change file locations.";
     const currentFiles = readStoredFiles();
     const file = currentFiles.find((item) => item.fileNo === fileNo);
     if (!file) return "File not found.";
+    if (file.fileStatus === "OUT") return "This file is on loan. Record its return before moving or assigning its shelf position.";
+    if (file.fileStatus === "MISSING" || file.conditionStatus === "MISSING") return "This file is marked missing. Record that it has been found before assigning a shelf position.";
     const cabinetList = readStoredCabinets();
     if (!cabinetList.length) return "Add a cabinet first.";
     const currentPosition = file.location.match(/^C(\d+)-S(\d+)-P(\d+)$/);
@@ -513,8 +534,9 @@ export function RegistryDemoProvider({ children }: { children: ReactNode }) {
     const nextLocation = allocatePosition(file, currentFiles, cabinetList, cabinetCode, sectionNumber);
     if (!nextLocation) return cabinetCode ? "That section is full or unavailable." : "All sections are full. Add another cabinet.";
     if (currentFiles.some((item) => item.fileNo !== fileNo && item.location === nextLocation)) return "That position is already occupied.";
-    const history = [...(file.locationHistory ?? []), { oldLocation: file.location, newLocation: nextLocation, changedAt: new Date().toISOString(), reason: file.location ? "Moved by Registry staff" : "Initial shelf assignment" }];
-    save(currentFiles.map((item) => item.fileNo === fileNo ? { ...item, location: nextLocation, locationHistory: history } : item));
+    const reason = moveReason?.trim().slice(0, 200) || (file.location ? "Moved by Registry staff" : "Initial shelf assignment");
+    const history = [...(file.locationHistory ?? []), { oldLocation: file.location, newLocation: nextLocation, changedAt: new Date().toISOString(), reason }];
+    if (!save(currentFiles.map((item) => item.fileNo === fileNo ? { ...item, location: nextLocation, locationHistory: history } : item))) return "Could not save the shelf position. No location change was made; browser storage may be full.";
     return nextLocation;
   }
 
@@ -523,6 +545,8 @@ export function RegistryDemoProvider({ children }: { children: ReactNode }) {
     if (!locations.length) return "There are no locations to restore.";
     const current = readStoredFiles(); const cabinetList = readStoredCabinets();
     const restoreMap = new Map(locations.map((item) => [item.fileNo, item.location]));
+    const blockedFile = current.find((file) => restoreMap.has(file.fileNo) && (file.fileStatus === "OUT" || file.fileStatus === "MISSING" || file.conditionStatus === "MISSING"));
+    if (blockedFile) return `${blockedFile.fileNo} is ${blockedFile.fileStatus === "OUT" ? "on loan" : "marked missing"}. Its shelf position was not changed.`;
     if ([...restoreMap.values()].some((location) => location && (!/^C\d{2}-S0[1-6]-P0(?:0[1-9]|[1-5]\d|60)$/.test(location) || !cabinetList.some((cabinet) => location.startsWith(`${cabinet.code}-`))))) return "A previous location is no longer valid. No files were changed.";
     const occupied = new Set<string>();
     for (const file of current) {
@@ -546,7 +570,8 @@ export function RegistryDemoProvider({ children }: { children: ReactNode }) {
     const staged = readStoredFiles(); const cabinetList = readStoredCabinets();
     if (!cabinetList.length) return { assigned: 0, error: "Add a cabinet first." };
     const rank = (level?: string) => qualificationLevels.indexOf(normalizeQualification(level));
-    const pending = staged.filter((file) => !file.location.match(/^C\d+-S\d+-P\d+$/)).sort((a, b) => a.school.localeCompare(b.school) || a.programme.localeCompare(b.programme) || rank(a.level) - rank(b.level) || a.admissionNo.localeCompare(b.admissionNo, undefined, { numeric: true }));
+    const pending = staged.filter((file) => !file.location.match(/^C\d+-S\d+-P\d+$/) && file.fileStatus !== "OUT" && file.fileStatus !== "MISSING" && file.conditionStatus !== "MISSING").sort((a, b) => a.school.localeCompare(b.school) || a.programme.localeCompare(b.programme) || rank(a.level) - rank(b.level) || a.admissionNo.localeCompare(b.admissionNo, undefined, { numeric: true }));
+    const skipped = staged.filter((file) => !file.location.match(/^C\d+-S\d+-P\d+$/) && (file.fileStatus === "OUT" || file.fileStatus === "MISSING" || file.conditionStatus === "MISSING")).length;
     const groupKey = (file: DemoFile) => `${file.school}\u0000${file.programme}\u0000${normalizeQualification(file.level)}`;
     const slots = cabinetList.flatMap((cabinet) => Array.from({ length: 6 }, (_, index) => ({ cabinet: cabinet.code, section: index + 1, count: 0, positions: new Set<number>(), groups: new Map<string, number>() })));
     const slotByKey = new Map(slots.map((slot) => [`${slot.cabinet}-S${String(slot.section).padStart(2, "0")}`, slot]));
@@ -581,7 +606,7 @@ export function RegistryDemoProvider({ children }: { children: ReactNode }) {
       assigned += 1;
     }
     if (assigned && !save(staged)) return { assigned: 0, error: "Could not save shelf assignments because browser storage is full." };
-    return { assigned, error: null };
+    return { assigned, error: skipped ? `${skipped} unassigned file(s) were left untouched because they are on loan or marked missing.` : null };
   }
 
   function issueFile(fileNo: string, borrower: string, office: string, formNo: string, dueDate: string, borrowerSignature: string, issuerName: string, issuerSignature: string, returnToken: string, requestId?: string, collection?: { delegateName: string; delegateSignature: string }, borrowerEmail?: string, conditionAcknowledged = false) {
@@ -619,10 +644,13 @@ export function RegistryDemoProvider({ children }: { children: ReactNode }) {
     const requestEmail = requestId ? readStoredRequests().find((request) => request.requestId === requestId)?.requesterEmail : undefined;
     const contactEmail = borrowerEmail?.trim() || requestEmail;
     if (contactEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contactEmail)) return "Enter a valid borrower email address.";
-    save(readStoredFiles().map((item) => item.fileNo === fileNo ? { ...item, preIssueStatus: item.fileStatus as "ACTIVE" | "INCOMPLETE", fileStatus: "OUT", borrower, office, dueDate, movementId } : item));
     const borrowerSignedAt = requestId ? readStoredRequests().find((request) => request.requestId === requestId)?.borrowerSignedAt ?? now : now;
-    saveMovements([...currentMovements, { movementId, fileNo, borrower, office, formNo, issueCondition: file.conditionStatus ?? "GOOD", dateOut: now, dateDue: new Date(dueDate).toISOString(), ...(contactEmail ? { borrowerEmail: contactEmail } : {}), borrowerSignature, issuerName: issuerName.trim(), issuerSignature, ...(collection ? { collectedByName: collection.delegateName.trim(), collectionSignature: collection.delegateSignature, collectionSignedAt: now } : {}), borrowerSignedAt, issuerSignedAt: now, returnToken }]);
-    if (requestId) saveRequests(readStoredRequests().map((request) => request.requestId === requestId ? { ...request, status: "FULFILLED" as const } : request));
+    const nextFiles: DemoFile[] = readStoredFiles().map((item) => item.fileNo === fileNo ? { ...item, preIssueStatus: item.fileStatus as "ACTIVE" | "INCOMPLETE", fileStatus: "OUT", borrower, office, dueDate, movementId } : item);
+    const nextMovements = [...currentMovements, { movementId, fileNo, borrower, office, formNo, issueCondition: file.conditionStatus ?? "GOOD", dateOut: now, dateDue: new Date(dueDate).toISOString(), ...(contactEmail ? { borrowerEmail: contactEmail } : {}), borrowerSignature, issuerName: issuerName.trim(), issuerSignature, ...(collection ? { collectedByName: collection.delegateName.trim(), collectionSignature: collection.delegateSignature, collectionSignedAt: now } : {}), borrowerSignedAt, issuerSignedAt: now, returnToken }];
+    const nextRequests = requestId ? readStoredRequests().map((request) => request.requestId === requestId ? { ...request, status: "FULFILLED" as const } : request) : null;
+    const storageRecords = { [STORAGE_KEY]: JSON.stringify(nextFiles), [MOVEMENTS_KEY]: JSON.stringify(nextMovements), ...(nextRequests ? { [REQUESTS_KEY]: JSON.stringify(nextRequests) } : {}) };
+    if (!commitDemoStorage(storageRecords)) return "Could not save the issue. No file, movement, or request status was changed; browser storage may be full.";
+    setFiles(nextFiles); setMovements(nextMovements); if (nextRequests) setRequests(nextRequests);
     return null;
   }
 
@@ -641,8 +669,7 @@ export function RegistryDemoProvider({ children }: { children: ReactNode }) {
     if (movement.returnerSignature) return "The borrower has already signed this return.";
     const signedAt = new Date().toISOString();
     const next = current.map((item) => item.movementId === movement.movementId ? { ...item, returnerName: returnerName.trim(), returnerSignature, returnerRole, returnerSignedAt: signedAt } : item);
-    localStorage.setItem(MOVEMENTS_KEY, JSON.stringify(next));
-    setMovements(isDemo ? next : []);
+    if (!saveMovements(next)) return "Could not save the return signature. Check browser storage and try again.";
     return null;
   }
 
@@ -660,8 +687,10 @@ export function RegistryDemoProvider({ children }: { children: ReactNode }) {
     const returnedFile = currentFiles.find((item) => item.fileNo === movement.fileNo && item.fileStatus === "OUT" && item.movementId === movementId);
     if (!returnedFile) return "The issued file record does not match this movement. Ask an administrator to review it.";
     if (condition.status === "DAMAGED" && !condition.note.trim()) return "Add a short note describing the damage.";
-    save(currentFiles.map((item) => item.fileNo === movement.fileNo ? { ...item, fileStatus: condition.status === "MISSING" ? "MISSING" : condition.status === "GOOD" ? item.preIssueStatus ?? "ACTIVE" : "INCOMPLETE", conditionStatus: condition.status, conditionNote: condition.note.trim() || undefined, conditionCheckedAt: now, conditionCheckedBy: receiverName.trim(), preIssueStatus: undefined, borrower: undefined, office: undefined, dueDate: undefined, movementId: undefined } : item));
-    saveMovements(currentMovements.map((item) => item.movementId === movementId ? { ...item, dateIn: now, returnCondition: condition.status, returnConditionNote: condition.note.trim() || undefined, returnerName: finalReturnerName, returnerSignature: finalReturnerSignature, returnerRole: item.returnerRole ?? returnerRole, receiverName: receiverName.trim(), receiverSignature, returnerSignedAt: item.returnerSignedAt ?? now, receiverSignedAt: now } : item));
+    const nextFiles: DemoFile[] = currentFiles.map((item) => item.fileNo === movement.fileNo ? { ...item, fileStatus: condition.status === "MISSING" ? "MISSING" : condition.status === "GOOD" ? item.preIssueStatus ?? "ACTIVE" : "INCOMPLETE", conditionStatus: condition.status, conditionNote: condition.note.trim() || undefined, conditionCheckedAt: now, conditionCheckedBy: receiverName.trim(), preIssueStatus: undefined, borrower: undefined, office: undefined, dueDate: undefined, movementId: undefined } : item);
+    const nextMovements = currentMovements.map((item) => item.movementId === movementId ? { ...item, dateIn: now, returnCondition: condition.status, returnConditionNote: condition.note.trim() || undefined, returnerName: finalReturnerName, returnerSignature: finalReturnerSignature, returnerRole: item.returnerRole ?? returnerRole, receiverName: receiverName.trim(), receiverSignature, returnerSignedAt: item.returnerSignedAt ?? now, receiverSignedAt: now } : item);
+    if (!commitDemoStorage({ [STORAGE_KEY]: JSON.stringify(nextFiles), [MOVEMENTS_KEY]: JSON.stringify(nextMovements) })) return "Could not save the return. The file and movement were left unchanged; browser storage may be full.";
+    setFiles(nextFiles); setMovements(nextMovements);
     return null;
   }
 
@@ -672,7 +701,7 @@ export function RegistryDemoProvider({ children }: { children: ReactNode }) {
     if (!movement || movement.dateIn) return "This borrowing is not open, so a reminder cannot be recorded.";
     if (!movement.borrowerEmail) return "Add a borrower email before recording an email reminder.";
     const reminder = { channel: "EMAIL" as const, sentAt: new Date().toISOString(), sentBy: sentBy.trim().slice(0, 160) || "Registry" };
-    saveMovements(current.map((item) => item.movementId === movementId ? { ...item, reminderHistory: [...(item.reminderHistory ?? []), reminder] } : item));
+    if (!saveMovements(current.map((item) => item.movementId === movementId ? { ...item, reminderHistory: [...(item.reminderHistory ?? []), reminder] } : item))) return "Could not save the reminder record. Check browser storage and try again.";
     return null;
   }
 
@@ -692,14 +721,15 @@ export function RegistryDemoProvider({ children }: { children: ReactNode }) {
     const authorizedCollectorEmail = request.authorizedCollectorEmail?.trim() ?? "";
     if (authorizedCollectorName.length > 120 || (authorizedCollectorEmail && (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(authorizedCollectorEmail) || authorizedCollectorEmail.length > 254))) return "ERROR: Check the nominated collector's name and email address.";
     if (requesterPhone && !/^\+?[\d ()-]{8,20}$/.test(requesterPhone)) return "ERROR: Enter a valid phone number, including country code for WhatsApp.";
-    saveRequests([{ requesterName, requesterEmail, ...(requesterPhone ? { requesterPhone } : {}), ...(request.requesterWhatsAppOptIn && requesterPhone ? { requesterWhatsAppOptIn: true } : {}), fileNo, purpose, neededBy: neededBy.toISOString(), ...(authorizedCollectorName ? { authorizedCollectorName } : {}), ...(authorizedCollectorEmail ? { authorizedCollectorEmail } : {}), requestId, requestedAt: new Date().toISOString(), status: "NEW" }, ...existingRequests]);
+    if (!saveRequests([{ requesterName, requesterEmail, ...(requesterPhone ? { requesterPhone } : {}), ...(request.requesterWhatsAppOptIn && requesterPhone ? { requesterWhatsAppOptIn: true } : {}), fileNo, purpose, neededBy: neededBy.toISOString(), ...(authorizedCollectorName ? { authorizedCollectorName } : {}), ...(authorizedCollectorEmail ? { authorizedCollectorEmail } : {}), requestId, requestedAt: new Date().toISOString(), status: "NEW" }, ...existingRequests])) return "ERROR: Could not save the request. No request was created; browser storage may be full.";
     return { requestId };
   }
 
   function updateFileRequest(requestId: string, status: DemoFileRequest["status"], staffNote: string) {
-    if (!LOCAL_DEMO_ENABLED || !isDemo || !permissions.includes("FILE_REQUESTS_WRITE")) return;
-    if (!["NEW", "IN_REVIEW", "DECLINED"].includes(status) || staffNote.length > 1000) return;
-    saveRequests(readStoredRequests().map((request) => request.requestId === requestId ? { ...request, status, staffNote: staffNote.trim() } : request));
+    if (!LOCAL_DEMO_ENABLED || !isDemo || !permissions.includes("FILE_REQUESTS_WRITE")) return "Your account cannot update file requests.";
+    if (!["NEW", "IN_REVIEW", "DECLINED"].includes(status) || staffNote.length > 1000) return "Check the request status and staff note before saving.";
+    if (!saveRequests(readStoredRequests().map((request) => request.requestId === requestId ? { ...request, status, staffNote: staffNote.trim() } : request))) return "Could not save the request update. No changes were made; browser storage may be full.";
+    return null;
   }
 
   function approveFileRequest(requestId: string, staffNote: string) {
@@ -707,12 +737,12 @@ export function RegistryDemoProvider({ children }: { children: ReactNode }) {
     const current = readStoredRequests();
     const request = current.find((item) => item.requestId === requestId);
     if (!request || !["NEW", "IN_REVIEW", "APPROVED"].includes(request.status)) return null;
-    if (current.some((item) => item.requestId !== requestId && item.fileNo === request.fileNo && ["APPROVED", "AUTHORIZED"].includes(item.status))) return null;
+    if (current.some((item) => item.requestId !== requestId && item.fileNo.trim().toLocaleLowerCase() === request.fileNo.trim().toLocaleLowerCase() && ["APPROVED", "AUTHORIZED"].includes(item.status))) return null;
     if (request.status === "APPROVED" && request.signingToken && request.linkExpiresAt && new Date(request.linkExpiresAt).getTime() > Date.now()) return null;
     const tokenBytes = crypto.getRandomValues(new Uint8Array(32));
     const signingToken = Array.from(tokenBytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
     const linkExpiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
-    saveRequests(current.map((item) => item.requestId === requestId ? { ...item, status: "APPROVED", staffNote: staffNote.trim(), reservationExpiresAt: new Date(Date.now() + 3 * 24 * 60 * 60 * 1000).toISOString(), signingToken, linkExpiresAt, linkRevokedAt: undefined, linkRevokedBy: undefined, signingStartedAt: undefined, signingExpiresAt: undefined, signingConsumedAt: undefined, linkDelivery: undefined } : item));
+    if (!saveRequests(current.map((item) => item.requestId === requestId ? { ...item, status: "APPROVED", staffNote: staffNote.trim(), reservationExpiresAt: new Date(Date.now() + 3 * 24 * 60 * 60 * 1000).toISOString(), signingToken, linkExpiresAt, linkRevokedAt: undefined, linkRevokedBy: undefined, signingStartedAt: undefined, signingExpiresAt: undefined, signingConsumedAt: undefined, linkDelivery: undefined } : item))) return null;
     return requestId;
   }
 
@@ -724,7 +754,7 @@ export function RegistryDemoProvider({ children }: { children: ReactNode }) {
     const tokenBytes = crypto.getRandomValues(new Uint8Array(32));
     const signingToken = Array.from(tokenBytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
     const linkExpiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
-    saveRequests(current.map((item) => item.requestId === requestId ? { ...item, signingToken, linkExpiresAt, linkRevokedAt: undefined, linkRevokedBy: undefined, signingStartedAt: undefined, signingExpiresAt: undefined, signingConsumedAt: undefined, linkDelivery: undefined } : item));
+    if (!saveRequests(current.map((item) => item.requestId === requestId ? { ...item, signingToken, linkExpiresAt, linkRevokedAt: undefined, linkRevokedBy: undefined, signingStartedAt: undefined, signingExpiresAt: undefined, signingConsumedAt: undefined, linkDelivery: undefined } : item))) return null;
     return signingToken;
   }
 
@@ -734,7 +764,7 @@ export function RegistryDemoProvider({ children }: { children: ReactNode }) {
     const request = current.find((item) => item.requestId === requestId && item.status === "APPROVED");
     if (!request?.signingToken) return "No active signing link is available to revoke.";
     const revokedAt = new Date().toISOString();
-    saveRequests(current.map((item) => item.requestId === requestId ? { ...item, signingToken: undefined, linkExpiresAt: revokedAt, linkRevokedAt: revokedAt, linkRevokedBy: revokedBy.trim().slice(0, 120) || "Registry", signingStartedAt: undefined, signingExpiresAt: undefined, linkDelivery: undefined } : item));
+    if (!saveRequests(current.map((item) => item.requestId === requestId ? { ...item, signingToken: undefined, linkExpiresAt: revokedAt, linkRevokedAt: revokedAt, linkRevokedBy: revokedBy.trim().slice(0, 120) || "Registry", signingStartedAt: undefined, signingExpiresAt: undefined, linkDelivery: undefined } : item))) return "Could not save the revocation. The signing link remains active; check browser storage and try again.";
     return null;
   }
 
@@ -743,7 +773,7 @@ export function RegistryDemoProvider({ children }: { children: ReactNode }) {
     const current = readStoredRequests();
     const request = current.find((item) => item.requestId === requestId && item.status === "APPROVED");
     if (!request?.signingToken || !request.linkExpiresAt || new Date(request.linkExpiresAt).getTime() <= Date.now()) return "This link is expired or unavailable. Create a replacement before recording delivery.";
-    saveRequests(current.map((item) => item.requestId === requestId ? { ...item, linkDelivery: { channel, sentAt: new Date().toISOString(), sentBy: sentBy.trim().slice(0, 160) || "Registry" } } : item));
+    if (!saveRequests(current.map((item) => item.requestId === requestId ? { ...item, linkDelivery: { channel, sentAt: new Date().toISOString(), sentBy: sentBy.trim().slice(0, 160) || "Registry" } } : item))) return "Could not save the delivery record. No delivery status was changed.";
     return null;
   }
 
@@ -766,7 +796,7 @@ export function RegistryDemoProvider({ children }: { children: ReactNode }) {
     if (!startedAt || !expiresAt) {
       startedAt = now.toISOString();
       expiresAt = new Date(now.getTime() + 10 * 60 * 1000).toISOString();
-      saveRequests(current.map((item) => item.requestId === request.requestId ? { ...item, signingStartedAt: startedAt, signingExpiresAt: expiresAt } : item));
+      if (!saveRequests(current.map((item) => item.requestId === request.requestId ? { ...item, signingStartedAt: startedAt, signingExpiresAt: expiresAt } : item))) return { error: "Could not start the signing session because browser storage is full. Contact Registry for help." };
     }
     return { request: { requestId: request.requestId, requesterName: request.requesterName, fileNo: request.fileNo, purpose: request.purpose, neededBy: request.neededBy, status: request.status, authorizedCollectorName: request.authorizedCollectorName, signingExpiresAt: expiresAt } };
   }
@@ -781,7 +811,7 @@ export function RegistryDemoProvider({ children }: { children: ReactNode }) {
     const normalizedName = (value: string) => value.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
     if (normalizedName(signerName) !== normalizedName(request.requesterName)) return "Enter the same full name used on the request. Registry will verify the signer at handover.";
     const signedAt = new Date().toISOString();
-    saveRequests(current.map((item) => item.requestId === request.requestId ? { ...item, status: "AUTHORIZED", borrowerSignature: signature, borrowerSignedAt: signedAt, borrowerSignerName: signerName.trim(), signingConsumedAt: signedAt, signingToken: undefined } : item));
+    if (!saveRequests(current.map((item) => item.requestId === request.requestId ? { ...item, status: "AUTHORIZED", borrowerSignature: signature, borrowerSignedAt: signedAt, borrowerSignerName: signerName.trim(), signingConsumedAt: signedAt, signingToken: undefined } : item))) return "Could not save the signature. Nothing was submitted; please retry or contact Registry.";
     return null;
   }
 
@@ -807,8 +837,8 @@ export function RegistryDemoProvider({ children }: { children: ReactNode }) {
   }
 
   function updateScanStatus(fileNo: string, status: DemoFile["scanStatus"]) {
-    if (!isDemo || !LOCAL_DEMO_ENABLED || !permissions.includes("ARCHIVE_WRITE")) return;
-    save(files.map((item) => item.fileNo === fileNo ? { ...item, scanStatus: status } : item));
+    if (!isDemo || !LOCAL_DEMO_ENABLED || !permissions.includes("ARCHIVE_WRITE")) return false;
+    return save(readStoredFiles().map((item) => item.fileNo === fileNo ? { ...item, scanStatus: status } : item));
   }
 
   function updateParts(fileNo: string, parts: string[]) {

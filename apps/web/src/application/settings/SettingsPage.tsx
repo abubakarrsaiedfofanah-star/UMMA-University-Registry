@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from "react";
+import { Link } from "react-router-dom";
 import { useAuth } from "../../services/auth/useAuth";
 import { supabase } from "../../services/supabase/client";
 import { useRegistryDemo } from "../shared/RegistryDemoContext";
 import "../shared/RegistryPages.css";
+import "./SettingsPage.css";
 
 const codeRows = [
   ["School", "S + letters", "SBIT"], ["Programme", "Short programme code", "BSIT"], ["Level", "1â€“3 letters", "B / D / C / PGD / M / P"],
@@ -46,7 +48,7 @@ async function decryptBackup(value: unknown, password: string) {
 }
 
 export function SettingsPage() {
-  const { isDemo } = useAuth();
+  const { isDemo, permissions } = useAuth();
   const { createDemoBackup, restoreDemoBackup } = useRegistryDemo();
   const backupInput = useRef<HTMLInputElement>(null);
   const verifyInput = useRef<HTMLInputElement>(null);
@@ -143,16 +145,21 @@ export function SettingsPage() {
 
   async function saveColours() {
     setSaving(true); setMessage("");
-    if (isDemo) {
-      localStorage.setItem("umma-registry-demo-folder-colours", JSON.stringify(colours));
-      setMessage("Saved for this demo browser.");
-    } else if (!supabase) {
-      setMessage("Connect the registry database to save settings.");
-    } else {
-      const { error } = await supabase.rpc("save_registry_setting", { p_key: "folder_colours", p_value: colours });
-      setMessage(error ? "Save failed. Your changes were not applied." : "Folder colours saved.");
+    try {
+      if (isDemo) {
+        localStorage.setItem("umma-registry-demo-folder-colours", JSON.stringify(colours));
+        setMessage("Saved for this demo browser.");
+      } else if (!supabase) {
+        setMessage("Connect the registry database to save settings.");
+      } else {
+        const { error } = await supabase.rpc("save_registry_setting", { p_key: "folder_colours", p_value: colours });
+        setMessage(error ? "Save failed. Your changes were not applied." : "Folder colours saved.");
+      }
+    } catch {
+      setMessage("Settings could not be saved. Check browser storage or the database connection and try again.");
+    } finally {
+      setSaving(false);
     }
-    setSaving(false);
   }
 
 
@@ -222,6 +229,7 @@ export function SettingsPage() {
   }
   return <section className="registry-page" aria-labelledby="page-title">
     <div className="registry-heading"><h1 id="page-title">System settings</h1></div>
+    <section className="role-panel record-workflow-settings" aria-labelledby="record-workflow-title"><div><h2 id="record-workflow-title">Physical and digital file workflow</h2><p>Each softcopy stays linked to its registered file number. Moving a physical folder updates its current shelf record; it does not create a second digital file. Files on loan or marked missing must be returned or reconciled before their shelf position can be changed.</p></div><nav aria-label="Registry file workflow">{permissions.includes("LOCATIONS_READ") && <Link className="secondary-action" to="/app/locations">Manage physical locations</Link>}{permissions.includes("MOVEMENTS_READ") && <Link className="secondary-action" to="/app/movements">Review file movements</Link>}{permissions.includes("ARCHIVE_READ") && <Link className="secondary-action" to="/app/archive">Open softcopy archive</Link>}</nav></section>
     <section className="role-panel connection-readiness" aria-labelledby="connection-title"><h2 id="connection-title">Backend connection</h2>{isDemo ? <p className="inline-error">Demo data is stored in this browser. It is not shared, scheduled, or approved for real student records.</p> : supabase ? <p className="inline-error">Supabase client configuration is present. This does not mean Registry records are connected: student, file, location, borrowing, and request workflows still require reviewed server-side operations.</p> : <p className="inline-error">No Supabase project is configured. The secure shared Registry database is unavailable.</p>}<div className="backend-check-row"><button className="secondary-action" type="button" onClick={() => void checkBackendConnection()} disabled={backendCheck.state === "checking" || isDemo}>{backendCheck.state === "checking" ? "Checking…" : "Test secure connection"}</button><p className={`backend-check-result backend-check-${backendCheck.state}`} role="status" aria-live="polite">{backendCheck.detail}</p></div><ul className="readiness-list"><li>Student exports have a separate role permission; audit records are append-only in the database migration.</li><li>Core Registry tables remain locked from direct browser access until reviewed server-side operations are installed.</li><li>Public borrower signing and WhatsApp delivery need a server-side, expiring-token flow and a configured delivery provider.</li><li>Production backup scheduling and restore testing must be configured in the university database project.</li><li>Do not set a deletion period for student records, signatures or audit events until the University approves a retention schedule. Automatic deletion is not configured.</li></ul></section>
     <section className="registry-form settings-panel" aria-labelledby="colour-title">
       <div><h2 id="colour-title">Folder colours</h2><p className="generated-code">Choose the reference colour for each school folder. Updates are logged for staff accounts.</p></div>
@@ -230,7 +238,7 @@ export function SettingsPage() {
     </section>
     <section className="role-panel connection-readiness" aria-labelledby="mfa-title"><h2 id="mfa-title">Staff sign-in protection</h2><p role="status" aria-live="polite">{mfaStatus}</p><p className="generated-code">The portal signs staff out after 20 minutes without activity. Mandatory MFA must also be required in the university identity policy; this status check does not enforce MFA.</p></section>
     <section className="role-panel backup-health" aria-labelledby="backup-health-title"><h2 id="backup-health-title">Backup health</h2>{isDemo ? <p>Demo only · no scheduled backup. {backupRequestedAt ? `Last download requested in this browser: ${new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(new Date(backupRequestedAt))}.` : "No backup download recorded in this browser."} {backupVerifiedAt ? `Last encrypted archive check: ${new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(new Date(backupVerifiedAt))}.` : "No archive verification recorded in this browser."} {(!backupRequestedAt || Date.now() - new Date(backupRequestedAt).getTime() > 30 * 24 * 60 * 60 * 1000) ? "Reminder: download an encrypted backup after major changes and at least monthly." : "Keep the encrypted file secure and store its passphrase separately."}</p> : supabase ? <p>Not verified · the database is connected, but this portal has no backup health endpoint. Confirm scheduled backups and restore drills in the university database project.</p> : <p>Unavailable · no shared database is configured.</p>}</section>
-    {isDemo && <section className="registry-form settings-panel backup-panel" aria-labelledby="backup-title"><div><h2 id="backup-title">Demo backup and recovery</h2><p className="generated-code">Download, verify or restore a passphrase-encrypted archive of demo records. Verification checks the password and record structure without changing data.</p></div><div className="registry-actions"><button className="secondary-action" type="button" onClick={() => { setBackupPassword(""); setBackupPasswordConfirm(""); setBackupOperation("EXPORT"); }}>Download encrypted backup</button><button className="secondary-action" type="button" onClick={() => verifyInput.current?.click()}>Verify backup</button><button className="secondary-action" type="button" onClick={() => backupInput.current?.click()}>Restore encrypted backup</button><input ref={backupInput} className="backup-file-input" type="file" accept="application/json,.json" onChange={(event) => uploadBackup(event, "RESTORE")} /><input ref={verifyInput} className="backup-file-input" type="file" accept="application/json,.json" onChange={(event) => uploadBackup(event, "VERIFY")} /></div></section>}{backupOperation && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setBackupOperation(null); }}><form className="registry-modal backup-password-modal" role="dialog" aria-modal="true" aria-labelledby="backup-password-title" onSubmit={(event) => void completeBackupOperation(event)}><button className="modal-close" type="button" aria-label="Close" onClick={() => setBackupOperation(null)}>×</button><h2 id="backup-password-title">{backupOperation === "EXPORT" ? "Encrypt backup" : backupOperation === "VERIFY" ? "Verify encrypted backup" : "Unlock backup"}</h2><p>Use the backup passphrase with at least 14 characters. Keep it separate from the backup file.</p><label>Backup passphrase<input required minLength={14} type="password" autoComplete="new-password" value={backupPassword} onChange={(event) => setBackupPassword(event.target.value)} /></label>{backupOperation === "EXPORT" && <label>Confirm passphrase<input required minLength={14} type="password" autoComplete="new-password" value={backupPasswordConfirm} onChange={(event) => setBackupPasswordConfirm(event.target.value)} /></label>}<div className="registry-actions"><button className="primary-action" type="submit">{backupOperation === "EXPORT" ? "Encrypt and download" : backupOperation === "VERIFY" ? "Verify archive" : "Decrypt and restore"}</button><button className="secondary-action" type="button" onClick={() => setBackupOperation(null)}>Cancel</button></div></form></div>}
+    {isDemo && <section className="registry-form settings-panel backup-panel" aria-labelledby="backup-title"><div><h2 id="backup-title">Demo backup and recovery</h2><p className="generated-code">Download, verify or restore a passphrase-encrypted archive of demo registry records. Indexed softcopy PDFs are stored separately in this browser and are not included in this backup. Verification checks the password and record structure without changing data.</p></div><div className="registry-actions"><button className="secondary-action" type="button" onClick={() => { setBackupPassword(""); setBackupPasswordConfirm(""); setBackupOperation("EXPORT"); }}>Download encrypted backup</button><button className="secondary-action" type="button" onClick={() => verifyInput.current?.click()}>Verify backup</button><button className="secondary-action" type="button" onClick={() => backupInput.current?.click()}>Restore encrypted backup</button><input ref={backupInput} className="backup-file-input" type="file" accept="application/json,.json" onChange={(event) => uploadBackup(event, "RESTORE")} /><input ref={verifyInput} className="backup-file-input" type="file" accept="application/json,.json" onChange={(event) => uploadBackup(event, "VERIFY")} /></div></section>}{backupOperation && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setBackupOperation(null); }}><form className="registry-modal backup-password-modal" role="dialog" aria-modal="true" aria-labelledby="backup-password-title" onSubmit={(event) => void completeBackupOperation(event)}><button className="modal-close" type="button" aria-label="Close" onClick={() => setBackupOperation(null)}>×</button><h2 id="backup-password-title">{backupOperation === "EXPORT" ? "Encrypt backup" : backupOperation === "VERIFY" ? "Verify encrypted backup" : "Unlock backup"}</h2><p>Use the backup passphrase with at least 14 characters. Keep it separate from the backup file.</p><label>Backup passphrase<input required minLength={14} type="password" autoComplete="new-password" value={backupPassword} onChange={(event) => setBackupPassword(event.target.value)} /></label>{backupOperation === "EXPORT" && <label>Confirm passphrase<input required minLength={14} type="password" autoComplete="new-password" value={backupPasswordConfirm} onChange={(event) => setBackupPasswordConfirm(event.target.value)} /></label>}<div className="registry-actions"><button className="primary-action" type="submit">{backupOperation === "EXPORT" ? "Encrypt and download" : backupOperation === "VERIFY" ? "Verify archive" : "Decrypt and restore"}</button><button className="secondary-action" type="button" onClick={() => setBackupOperation(null)}>Cancel</button></div></form></div>}
     <div className="registry-table-wrap"><table className="registry-table"><thead><tr><th>Code</th><th>Format</th><th>Example</th><th>Action</th></tr></thead><tbody>
       {codeRows.map(([name, format, example]) => <tr key={name}><td>{name}</td><td>{format}</td><td><code>{example}</code></td><td><button className="table-button" type="button" onClick={() => void copy(example)}>Copy</button></td></tr>)}
     </tbody></table></div>

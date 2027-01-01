@@ -47,6 +47,25 @@ export function FilesPage() {
     setCompleteness(query.get("completeness") ?? "");
   }, [query]);
   useEffect(() => {
+    const requestedFile = query.get("file");
+    if (requestedFile && files.some((file) => file.fileNo === requestedFile)) setSelectedFileNo(requestedFile);
+  }, [query, files]);
+  useEffect(() => {
+    if (!selectedFileNo) return;
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      setSelectedFileNo("");
+      if (query.has("file")) {
+        const next = new URLSearchParams(query);
+        next.delete("file");
+        setQuery(next, { replace: true });
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [selectedFileNo, query, setQuery]);
+  useEffect(() => {
     setConditionNote(files.find((file) => file.fileNo === selectedFileNo)?.conditionNote ?? "");
     setConditionMessage("");
   }, [selectedFileNo, files]);
@@ -65,6 +84,15 @@ export function FilesPage() {
     const next = new URLSearchParams(query);
     if (value) next.set("search", value); else next.delete("search");
     setQuery(next, { replace: true });
+  }
+
+  function closeFileDetails() {
+    setSelectedFileNo("");
+    if (query.has("file")) {
+      const next = new URLSearchParams(query);
+      next.delete("file");
+      setQuery(next, { replace: true });
+    }
   }
 
   function saveCondition(nextStatus: FileCondition) {
@@ -153,9 +181,9 @@ export function FilesPage() {
       <tbody>{rows.map((file) => <tr key={file.fileNo}>{canWrite && <td><input aria-label={`Select ${file.fileNo}`} type="checkbox" disabled={["OUT", "CLOSED", "TRANSFERRED"].includes(file.fileStatus)} checked={bulkSelection.includes(file.fileNo)} onChange={(event) => setBulkSelection((current) => event.target.checked ? [...new Set([...current, file.fileNo])] : current.filter((fileNo) => fileNo !== file.fileNo))} /></td>}<td><button className="text-action" type="button" onClick={() => setSelectedFileNo(file.fileNo)}>{file.fileNo}</button></td><td>{file.admissionNo}</td><td>{file.studentName}</td><td>{SCHOOL_CATALOG.find((item) => item.code === file.school)?.name ?? file.school}</td><td>{programmeLabel(file.programme)}</td><td>{QUALIFICATION_LABELS[file.level ?? "Bachelor"]}</td><td><span className={`status-pill status-${file.fileStatus.toLowerCase()}`}>{file.fileStatus}</span></td>{canViewStudentStatus && <td>{file.studentStatus}</td>}<td><span className={file.completeness === "INCOMPLETE" ? "status-pill completeness-incomplete" : "status-pill status-complete"}>{file.completeness}</span></td><td>V{file.volume}</td><td>{file.location || "—"}</td><td>{file.scanStatus}</td><td className="table-actions"><button type="button" onClick={() => setSelectedFileNo(file.fileNo)}>View</button>{permissions.includes("BARCODES_USE") && <Link to={`/app/barcodes?file=${encodeURIComponent(file.fileNo)}`}>Sticker</Link>}</td></tr>)}</tbody>
     </table>{rows.length === 0 && <p className="empty-state">{demoEnabled ? "No matching files." : "No records available."}</p>}</div>
 
-    {selected && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setSelectedFileNo(""); }}>
+    {selected && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) closeFileDetails(); }}>
       <section className="registry-modal" role="dialog" aria-modal="true" aria-labelledby="file-detail-title">
-        <button className="modal-close" type="button" aria-label="Close" onClick={() => setSelectedFileNo("")}>Ã—</button>
+        <button className="modal-close" type="button" aria-label="Close" onClick={closeFileDetails}>Ã—</button>
         <h2 id="file-detail-title">{selected.fileNo}</h2>
         <dl className="detail-grid"><dt>Student</dt><dd>{selected.studentName}</dd><dt>Current registration</dt><dd>{selected.admissionNo}</dd><dt>Student ID</dt><dd>{selected.studentId}</dd><dt>School</dt><dd>{SCHOOL_CATALOG.find((item) => item.code === selected.school)?.name ?? selected.school}</dd><dt>Programme / level / intake</dt><dd>{programmeLabel(selected.programme)} / {QUALIFICATION_LABELS[selected.level ?? "Bachelor"]} / {selected.intake}</dd><dt>File status</dt><dd>{selected.fileStatus}</dd>{canViewStudentStatus && <><dt>Academic status</dt><dd>{selected.studentStatus}</dd></>}<dt>Completeness</dt><dd>{selected.completeness}</dd><dt>Location</dt><dd>{selected.location || "Unassigned"}</dd><dt>Scan status</dt><dd>{selected.scanStatus}</dd></dl>
         <section className="condition-panel"><h3>Physical condition</h3><p>Current: <strong>{selected.conditionStatus ?? (selected.fileStatus === "MISSING" ? "MISSING" : selected.completeness === "INCOMPLETE" ? "INCOMPLETE" : "GOOD")}</strong>{selected.conditionCheckedAt ? ` · checked ${new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(new Date(selected.conditionCheckedAt))}` : ""}</p>{selected.conditionNote && <p>{selected.conditionNote}</p>}<label>Condition<select defaultValue={selected.conditionStatus ?? (selected.fileStatus === "MISSING" ? "MISSING" : selected.completeness === "INCOMPLETE" ? "INCOMPLETE" : "GOOD")} disabled={!canWrite || selected.fileStatus === "OUT"} onChange={(event) => { setConditionMessage(""); saveCondition(event.target.value as FileCondition); }}><option value="GOOD">Good</option><option value="INCOMPLETE">Incomplete</option><option value="DAMAGED">Damaged</option><option value="MISSING">Missing</option></select></label><label>Condition note<textarea maxLength={500} value={conditionNote} disabled={!canWrite || selected.fileStatus === "OUT"} onChange={(event) => setConditionNote(event.target.value)} placeholder="Required for damage; optional otherwise" /></label>{canWrite && selected.fileStatus !== "OUT" && <button className="secondary-action" type="button" onClick={() => saveCondition(selected.conditionStatus ?? "GOOD")}>Save condition note</button>}{conditionMessage && <p className="inline-success" role="status">{conditionMessage}</p>}</section>

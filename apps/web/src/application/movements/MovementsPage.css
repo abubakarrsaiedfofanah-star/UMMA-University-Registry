@@ -1,0 +1,2 @@
+.movement-file-context{display:block;max-width:260px;margin-top:5px;color:#64748b;font-size:12px;font-weight:400;line-height:1.5}.movement-file-context strong{color:#18385f}.movement-file-context a{color:#174e87;font-weight:650}.movement-file-links{display:flex;gap:9px;flex-wrap:wrap;margin-top:5px}.movement-file-links a{color:#174e87;font-size:12px;font-weight:650}
+@media(max-width:720px){.movement-file-context{max-width:190px}.movement-file-links{gap:5px 9px}}

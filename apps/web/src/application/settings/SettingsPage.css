@@ -1,0 +1,2 @@
+.record-workflow-settings{display:grid;gap:12px}.record-workflow-settings h2{font-size:19px}.record-workflow-settings p{max-width:850px;margin:7px 0 0;color:#526781;line-height:1.55}.record-workflow-settings nav{display:flex;flex-wrap:wrap;gap:8px}.record-workflow-settings .secondary-action{min-height:38px}
+@media(max-width:520px){.record-workflow-settings nav{display:grid;grid-template-columns:1fr}.record-workflow-settings nav a{width:100%}}

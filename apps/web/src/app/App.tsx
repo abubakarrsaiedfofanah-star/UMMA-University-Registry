@@ -1,33 +1,50 @@
+import { Component, lazy, Suspense, type ReactNode } from "react";
 import { Navigate, Route, Routes } from "react-router-dom";
 import { PublicLayout } from "./layouts/PublicLayout";
 import { AppLayout } from "./layouts/AppLayout";
-import { HomePage } from "../website/pages/HomePage";
-import { AboutPage } from "../website/pages/AboutPage";
-import { ServicesPage } from "../website/pages/ServicesPage";
-import { ContactPage } from "../website/pages/ContactPage";
-import { RequestFilePage } from "../website/pages/RequestFilePage";
-import { ReturnFilePage } from "../website/pages/ReturnFilePage";
-import { TrackRequestPage } from "../website/pages/TrackRequestPage";
-import { PrivacyPage } from "../website/pages/PrivacyPage";
-import { LoginPage } from "../application/auth/LoginPage";
-import { DashboardPage } from "../application/dashboard/DashboardPage";
-import { StudentsPage } from "../application/students/StudentsPage";
-import { FilesPage } from "../application/files/FilesPage";
-import { LocationsPage } from "../application/locations/LocationsPage";
-import { MovementsPage } from "../application/movements/MovementsPage";
-import { RequestsPage } from "../application/requests/RequestsPage";
-import { BarcodePage } from "../application/barcodes/BarcodePage";
-import { ArchivePage } from "../application/archive/ArchivePage";
-import { ReportsPage } from "../application/reports/ReportsPage";
-import { SettingsPage } from "../application/settings/SettingsPage";
+const HomePage = lazy(() => import("../website/pages/HomePage").then((module) => ({ default: module.HomePage })));
+const AboutPage = lazy(() => import("../website/pages/AboutPage").then((module) => ({ default: module.AboutPage })));
+const ServicesPage = lazy(() => import("../website/pages/ServicesPage").then((module) => ({ default: module.ServicesPage })));
+const ContactPage = lazy(() => import("../website/pages/ContactPage").then((module) => ({ default: module.ContactPage })));
+const RequestFilePage = lazy(() => import("../website/pages/RequestFilePage").then((module) => ({ default: module.RequestFilePage })));
+const ReturnFilePage = lazy(() => import("../website/pages/ReturnFilePage").then((module) => ({ default: module.ReturnFilePage })));
+const TrackRequestPage = lazy(() => import("../website/pages/TrackRequestPage").then((module) => ({ default: module.TrackRequestPage })));
+const PrivacyPage = lazy(() => import("../website/pages/PrivacyPage").then((module) => ({ default: module.PrivacyPage })));
+const LoginPage = lazy(() => import("../application/auth/LoginPage").then((module) => ({ default: module.LoginPage })));
+const DashboardPage = lazy(() => import("../application/dashboard/DashboardPage").then((module) => ({ default: module.DashboardPage })));
+const StudentsPage = lazy(() => import("../application/students/StudentsPage").then((module) => ({ default: module.StudentsPage })));
+const FilesPage = lazy(() => import("../application/files/FilesPage").then((module) => ({ default: module.FilesPage })));
+const LocationsPage = lazy(() => import("../application/locations/LocationsPage").then((module) => ({ default: module.LocationsPage })));
+const MovementsPage = lazy(() => import("../application/movements/MovementsPage").then((module) => ({ default: module.MovementsPage })));
+const RequestsPage = lazy(() => import("../application/requests/RequestsPage").then((module) => ({ default: module.RequestsPage })));
+const BarcodePage = lazy(() => import("../application/barcodes/BarcodePage").then((module) => ({ default: module.BarcodePage })));
+const ArchivePage = lazy(() => import("../application/archive/ArchivePage").then((module) => ({ default: module.ArchivePage })));
+const ReportsPage = lazy(() => import("../application/reports/ReportsPage").then((module) => ({ default: module.ReportsPage })));
+const SettingsPage = lazy(() => import("../application/settings/SettingsPage").then((module) => ({ default: module.SettingsPage })));
 import { AuthProvider } from "../services/auth/AuthContext";
 import { ProtectedRoute } from "./ProtectedRoute";
 import { RegistryDemoProvider } from "../application/shared/RegistryDemoContext";
 import "../application/shared/RegistryWorkflows.css";
 import "../application/shared/PortalPolish.css";
+import "./App.css";
+
+class RouteErrorBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+
+  render() {
+    if (this.state.failed) {
+      return <section className="route-load-error" role="alert"><h1>This page could not be opened</h1><p>Check your connection and reload. Your saved Registry data has not been changed.</p><button className="primary-action" type="button" onClick={() => window.location.reload()}>Reload page</button></section>;
+    }
+    return this.props.children;
+  }
+}
 
 export function App() {
-  return <AuthProvider><RegistryDemoProvider><Routes>
+  return <AuthProvider><RegistryDemoProvider><RouteErrorBoundary><Suspense fallback={<div className="route-loading" role="status" aria-live="polite">Loading Registry page…</div>}><Routes>
     <Route element={<PublicLayout />}>
       <Route path="/" element={<HomePage />} />
       <Route path="/about" element={<AboutPage />} />
@@ -53,5 +70,5 @@ export function App() {
       <Route path="settings" element={<ProtectedRoute permission="SETTINGS_MANAGE"><SettingsPage /></ProtectedRoute>} />
     </Route>
     <Route path="*" element={<Navigate to="/" replace />} />
-  </Routes></RegistryDemoProvider></AuthProvider>;
+  </Routes></Suspense></RouteErrorBoundary></RegistryDemoProvider></AuthProvider>;
 }

@@ -9,9 +9,9 @@ import "./AppLayout.css";
 
 const linkGroups = [
   { label: "Workspace", items: [["", "Dashboard", "DASHBOARD_VIEW"]] },
-  { label: "Records", items: [["students", "Students", "STUDENTS_READ"], ["files", "Student files", "FILES_READ"], ["locations", "Physical locations", "LOCATIONS_READ"]] },
+  { label: "Records", items: [["students", "Students", "STUDENTS_READ"], ["files", "Student files", "FILES_READ"], ["locations", "Physical locations", "LOCATIONS_READ"], ["archive", "Softcopy archive", "ARCHIVE_READ"]] },
   { label: "Circulation", items: [["movements", "File movements", "MOVEMENTS_READ"], ["requests", "File requests", "FILE_REQUESTS_READ"]] },
-  { label: "Tools", items: [["barcodes", "Barcode centre", "BARCODES_USE"], ["archive", "Digital archive", "ARCHIVE_READ"], ["reports", "Reports", "REPORTS_VIEW"]] },
+  { label: "Tools", items: [["barcodes", "Barcode centre", "BARCODES_USE"], ["reports", "Reports", "REPORTS_VIEW"]] },
   { label: "Administration", items: [["settings", "Settings", "SETTINGS_MANAGE"]] },
 ];
 const roleLabels: Record<string, string> = { HEAD_OF_REGISTRY: "Head of Registry", RECORDS_OFFICER: "Records Officer", CLERK: "Registry Clerk", BORROWER: "Borrower" };

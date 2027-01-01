@@ -4,6 +4,7 @@ import { useAuth } from "../../services/auth/useAuth";
 import { useRegistryDemo, type FileCondition } from "../shared/RegistryDemoContext";
 import { SignaturePad } from "../shared/SignaturePad";
 import "../shared/RegistryPages.css";
+import "./MovementsPage.css";
 
 function toLocalInput(date: Date) {
   return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
@@ -20,7 +21,7 @@ export function MovementsPage() {
   const { files, movements, requests, demoEnabled, issueFile, returnFile, recordMovementReminder } = useRegistryDemo();
   const canIssue = demoEnabled && permissions.includes("MOVEMENTS_WRITE");
   const location = useLocation();
-  const [params] = useSearchParams();
+  const [params, setParams] = useSearchParams();
   const requestId = params.get("requestId") ?? "";
   const approvedRequest = requests.find((request) => request.requestId === requestId && request.status === "AUTHORIZED");
   const [fileNo, setFileNo] = useState(params.get("file") ?? "");
@@ -51,10 +52,62 @@ export function MovementsPage() {
   const [returnError, setReturnError] = useState("");
   const [reminderStatus, setReminderStatus] = useState("");
   const [movementSearch, setMovementSearch] = useState(() => params.get("search") ?? "");
-  const [movementFilter, setMovementFilter] = useState(() => params.get("status") === "OVERDUE" ? "OVERDUE" : "OPEN");
+  const [movementFilter, setMovementFilter] = useState(() => params.get("status") === "OVERDUE" ? "OVERDUE" : params.get("status") === "RETURNED" || params.get("status") === "ALL" ? params.get("status")! : "OPEN");
+  const queryState = params.toString();
+  useEffect(() => {
+    const next = new URLSearchParams(queryState);
+    const requestedFile = next.get("file");
+    if (requestedFile && files.some((file) => file.fileNo === requestedFile)) setFileNo(requestedFile);
+    else if (!requestedFile) setFileNo("");
+    setMovementSearch(next.get("search") ?? "");
+    const requestedStatus = next.get("status");
+    setMovementFilter(requestedStatus === "OVERDUE" || requestedStatus === "RETURNED" || requestedStatus === "ALL" ? requestedStatus : "OPEN");
+  }, [queryState]);
+  function updateMovementSearch(value: string) {
+    setMovementSearch(value);
+    const next = new URLSearchParams(params);
+    if (value) next.set("search", value); else next.delete("search");
+    setParams(next, { replace: true });
+  }
+  function updateMovementFilter(value: string) {
+    setMovementFilter(value);
+    const next = new URLSearchParams(params);
+    if (value === "OPEN") next.delete("status"); else next.set("status", value);
+    setParams(next, { replace: true });
+  }
+  function updateIssueFile(value: string) {
+    if (value !== fileNo) {
+      setBorrowerSignature("");
+      setIssuerSignature("");
+      setConditionAcknowledged(false);
+      setReturnSignLink("");
+      setMessage("");
+      setError("");
+    }
+    setFileNo(value);
+    const next = new URLSearchParams(params);
+    if (value) next.set("file", value); else next.delete("file");
+    setParams(next, { replace: true });
+  }
+  function closeReturnDialog() {
+    if (!returnMovementId) return;
+    const movement = movements.find((item) => item.movementId === returnMovementId);
+    const issueCondition = movement?.issueCondition ?? "GOOD";
+    const originalReturnerName = movement?.returnerName ?? movement?.borrower ?? "";
+    const originalReturnerRole = movement?.returnerRole ?? "BORROWER";
+    const hasDraft = Boolean(receiverName.trim() || receiverSignature || returnConditionNote.trim() || returnCondition !== issueCondition || returnerName.trim() !== originalReturnerName.trim() || returnerRole !== originalReturnerRole);
+    if (hasDraft && !window.confirm("Close this return form and discard the unsaved receiving details?")) return;
+    setReturnMovementId("");
+  }
+  useEffect(() => {
+    if (!returnMovementId) return;
+    function onKeyDown(event: KeyboardEvent) { if (event.key === "Escape") { event.preventDefault(); closeReturnDialog(); } }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [returnMovementId, receiverName, receiverSignature, returnConditionNote, returnCondition, movements]);
   useEffect(() => {
     if (!approvedRequest) return;
-    setFileNo(approvedRequest.fileNo);
+    updateIssueFile(approvedRequest.fileNo);
     setBorrower(approvedRequest.borrowerSignerName ?? approvedRequest.requesterName);
     setBorrowerEmail(approvedRequest.requesterEmail);
     setOffice("Registry handover");
@@ -98,9 +151,10 @@ export function MovementsPage() {
     const returnToken = crypto.randomUUID();
     const result = issueFile(fileNo, borrower.trim(), office.trim(), formNo, dueDate, borrowerSignature, issuerName.trim() || user?.email || "", issuerSignature, returnToken, requestId || undefined, delegateCollecting ? { delegateName, delegateSignature } : undefined, borrowerEmail.trim() || undefined, conditionAcknowledged);
     if (result) { setError(result); return; }
+    updateIssueFile("");
     setReturnSignLink(`${window.location.origin}/return/${returnToken}`); setLinkCopied(false);
     setMessage(`Issued ${fileNo}. Both signatures and the due date are saved in the movement register.`);
-    setFileNo(""); setBorrower(""); setBorrowerEmail(""); setOffice(""); setFormNo("F4"); setDueDate(defaultDueDateTime()); setBorrowerSignature(""); setIssuerName(user?.email?.split("@")[0]?.replace(/[._-]/g, " ") ?? ""); setIssuerSignature(""); setDelegateCollecting(false); setDelegateName(""); setDelegateSignature(""); setConditionAcknowledged(false);
+    setBorrower(""); setBorrowerEmail(""); setOffice(""); setFormNo("F4"); setDueDate(defaultDueDateTime()); setBorrowerSignature(""); setIssuerName(user?.email?.split("@")[0]?.replace(/[._-]/g, " ") ?? ""); setIssuerSignature(""); setDelegateCollecting(false); setDelegateName(""); setDelegateSignature(""); setConditionAcknowledged(false);
   }
 
   function submitReturn(event: FormEvent) {
@@ -113,14 +167,14 @@ export function MovementsPage() {
 
   return <section className="registry-page" aria-labelledby="page-title">
     <div className="registry-heading"><h1 id="page-title">File movements</h1>{permissions.includes("FILE_REQUESTS_READ") && <Link className="secondary-action" to="/app/requests">File requests</Link>}</div>
-    {overdue.length > 0 && <section className="overdue-alert" aria-live="polite"><div><strong>{overdue.length} overdue {overdue.length === 1 ? "file" : "files"}</strong><span>{overdue.map((movement) => `${movement.fileNo} Ã‚Â· due ${formatDateTime(movement.dateDue)}`).join("  |  ")}</span></div><a href="#movement-register" onClick={() => setMovementFilter("OVERDUE")}>Review overdue</a></section>}
-    {dueSoon.length > 0 && <section className="due-soon-alert" aria-live="polite"><div><strong>{dueSoon.length} {dueSoon.length === 1 ? "file is" : "files are"} due within 48 hours</strong><span>{dueSoon.map((movement) => `${movement.borrower} · ${movement.fileNo} · due ${formatDateTime(movement.dateDue)}`).join(" | ")}</span></div><a href="#movement-register" onClick={() => setMovementFilter("OPEN")}>Review due files</a></section>}
+    {overdue.length > 0 && <section className="overdue-alert" aria-live="polite"><div><strong>{overdue.length} overdue {overdue.length === 1 ? "file" : "files"}</strong><span>{overdue.map((movement) => `${movement.fileNo} Ã‚Â· due ${formatDateTime(movement.dateDue)}`).join("  |  ")}</span></div><a href="#movement-register" onClick={() => updateMovementFilter("OVERDUE")}>Review overdue</a></section>}
+    {dueSoon.length > 0 && <section className="due-soon-alert" aria-live="polite"><div><strong>{dueSoon.length} {dueSoon.length === 1 ? "file is" : "files are"} due within 48 hours</strong><span>{dueSoon.map((movement) => `${movement.borrower} · ${movement.fileNo} · due ${formatDateTime(movement.dateDue)}`).join(" | ")}</span></div><a href="#movement-register" onClick={() => updateMovementFilter("OPEN")}>Review due files</a></section>}
     {reminderStatus && <p className="inline-success" role="status">{reminderStatus}</p>}
     {permissions.includes("MOVEMENTS_WRITE") && <form className="registry-form movement-issue-form" id="issue-file" onSubmit={submitIssue}>
       <h2>{approvedRequest ? "Complete approved request" : "Issue a file"}</h2>
       {approvedRequest && <p className="inline-success">Borrower authorization received {approvedRequest.borrowerSignedAt ? formatDateTime(approvedRequest.borrowerSignedAt) : ""}. Registry officer signs now, after the borrower.</p>}
       <div className="form-grid">
-        <label>File<select required value={fileNo} onChange={(event) => setFileNo(event.target.value)}><option value="">Select available file</option>{available.map((file) => <option key={file.fileNo} value={file.fileNo}>{file.fileNo} Ã‚Â· {file.studentName}</option>)}</select></label>
+        <label>File<select required value={fileNo} disabled={Boolean(approvedRequest)} onChange={(event) => updateIssueFile(event.target.value)}><option value="">Select available file</option>{available.map((file) => <option key={file.fileNo} value={file.fileNo}>{file.fileNo} · {file.studentName} · {file.location || "unassigned"}</option>)}</select>{approvedRequest && <small className="movement-file-context">Locked to the file the borrower approved.</small>}{selectedIssueFile && <small className="movement-file-context">Current shelf: <strong>{selectedIssueFile.location || "Unassigned"}</strong>{permissions.includes("LOCATIONS_READ") && <> · <Link to={`/app/locations?file=${encodeURIComponent(selectedIssueFile.fileNo)}`}>Check location</Link></>}{permissions.includes("ARCHIVE_READ") && <> · <Link to={`/app/archive?file=${encodeURIComponent(selectedIssueFile.fileNo)}`}>Open softcopy</Link></>}</small>}</label>
         <label>Borrower / recipient<input required value={borrower} onChange={(event) => setBorrower(event.target.value)} /></label>
         <label>Borrower email (for reminders)<input type="email" maxLength={254} autoComplete="email" value={borrowerEmail} onChange={(event) => setBorrowerEmail(event.target.value)} placeholder="Optional" /></label>
         <label>Office / department<input required value={office} onChange={(event) => setOffice(event.target.value)} /></label>
@@ -140,14 +194,14 @@ export function MovementsPage() {
     </form>}
 
     <div className="registry-heading registry-subheading" id="movement-register"><h2>Movement register</h2><span className="movement-count">{outstanding.length} currently out Ã‚Â· {overdue.length} overdue</span></div>
-    <div className="registry-toolbar movement-toolbar"><label className="registry-search">Find a movement<input value={movementSearch} onChange={(event) => setMovementSearch(event.target.value)} placeholder="File number, borrower, office or movement ID" /></label><label className="filter-label">Show<select value={movementFilter} onChange={(event) => setMovementFilter(event.target.value)}><option value="OPEN">Currently out</option><option value="OVERDUE">Overdue</option><option value="RETURNED">Returned</option><option value="ALL">All movements</option></select></label><span className="movement-count">{visibleMovements.length} shown</span></div>
+    <div className="registry-toolbar movement-toolbar"><label className="registry-search">Find a movement<input value={movementSearch} onChange={(event) => updateMovementSearch(event.target.value)} placeholder="File number, borrower, office or movement ID" /></label><label className="filter-label">Show<select value={movementFilter} onChange={(event) => updateMovementFilter(event.target.value)}><option value="OPEN">Currently out</option><option value="OVERDUE">Overdue</option><option value="RETURNED">Returned</option><option value="ALL">All movements</option></select></label><span className="movement-count">{visibleMovements.length} shown</span></div>
     <div className="registry-table-wrap"><table className="registry-table movement-table"><thead><tr><th>Movement</th><th>File</th><th>Borrower / office</th><th>Issued</th><th>Return due</th><th>Returned</th><th>Issue sign-off</th><th>Return sign-off</th><th>Action</th></tr></thead><tbody>
       {visibleMovements.map((movement) => {
         const isOverdue = !movement.dateIn && new Date(movement.dateDue).getTime() < now;
         const issueSigned = Boolean(movement.borrowerSignature && movement.issuerSignature);
         const returnSigned = Boolean(movement.returnerSignature && movement.receiverSignature);
         return <tr key={movement.movementId} className={isOverdue ? "movement-overdue-row" : ""}>
-          <td><strong>{movement.movementId}</strong><small>{movement.formNo}</small></td><td>{movement.fileNo}</td><td>{movement.borrower}<small>{movement.office}</small>{movement.collectedByName && <small>Collected by: {movement.collectedByName}</small>}</td>
+          <td><strong>{movement.movementId}</strong><small>{movement.formNo}</small></td><td><strong>{movement.fileNo}</strong><small>{files.find((file) => file.fileNo === movement.fileNo)?.location || "Shelf position unassigned"}</small><span className="movement-file-links">{permissions.includes("LOCATIONS_READ") && <Link to={`/app/locations?file=${encodeURIComponent(movement.fileNo)}`}>Physical record</Link>}{permissions.includes("ARCHIVE_READ") && <Link to={`/app/archive?file=${encodeURIComponent(movement.fileNo)}`}>Softcopy</Link>}</span></td><td>{movement.borrower}<small>{movement.office}</small>{movement.collectedByName && <small>Collected by: {movement.collectedByName}</small>}</td>
           <td>{formatDateTime(movement.dateOut)}</td><td><span className={isOverdue ? "overdue-date" : ""}>{formatDateTime(movement.dateDue)}</span>{isOverdue && <small className="overdue-badge">OVERDUE</small>}</td><td>{formatDateTime(movement.dateIn)}</td>
           <td>{issueSigned ? <details className="signature-review"><summary>Signed{movement.collectedByName ? " Â· Delegate" : ""}</summary><div><span>{movement.borrower}</span><img src={movement.borrowerSignature} alt={`${movement.borrower} signature`} /><small>Signed {formatDateTime(movement.borrowerSignedAt ?? movement.dateOut)}</small>{movement.collectedByName && <><span>Collected by: {movement.collectedByName}</span>{movement.collectionSignature && <img src={movement.collectionSignature} alt={`${movement.collectedByName} collector signature`} />}<small>Collector signed {formatDateTime(movement.collectionSignedAt)}</small></>}<span>Issued by: {movement.issuerName}</span><img src={movement.issuerSignature} alt={`${movement.issuerName} signature`} /><small>Signed {formatDateTime(movement.issuerSignedAt ?? movement.dateOut)}</small></div></details> : <span className="status-pill status-incomplete">Legacy entry</span>}</td>
           <td>{returnSigned ? <details className="signature-review"><summary>Signed{movement.returnerRole === "AUTHORIZED_DELEGATE" ? " Â· Delegate" : ""}</summary><div><span>{movement.returnerName}{movement.returnerRole === "AUTHORIZED_DELEGATE" ? " Â· authorised representative" : " Â· borrower"}</span><img src={movement.returnerSignature} alt={`${movement.returnerName} return signature`} /><small>Signed {formatDateTime(movement.returnerSignedAt ?? movement.dateIn)}</small><span>Received by: {movement.receiverName}</span><img src={movement.receiverSignature} alt={`${movement.receiverName} receipt signature`} /><small>Signed {formatDateTime(movement.receiverSignedAt ?? movement.dateIn)}</small></div></details> : movement.dateIn ? <span>Recorded</span> : <span>Pending</span>}</td>
@@ -156,6 +210,6 @@ export function MovementsPage() {
       })}
     </tbody></table>{visibleMovements.length === 0 && <p className="empty-state">{movements.length ? "No movements match these filters." : "No movement entries."}</p>}</div>
 
-    {returnMovementId && <div className="modal-backdrop" role="presentation"><form className="registry-modal return-modal" role="dialog" aria-modal="true" aria-labelledby="return-modal-title" onSubmit={submitReturn}><button className="modal-close" type="button" aria-label="Close return form" onClick={() => setReturnMovementId("")}>Ãƒâ€”</button><h2 id="return-modal-title">Confirm file return</h2><p className="generated-code">{movements.find((movement) => movement.movementId === returnMovementId)?.fileNo}</p>{(() => { const movement = movements.find((item) => item.movementId === returnMovementId); const issued = movement?.issueCondition ?? "GOOD"; const changed = issued !== returnCondition; return <div className={`return-condition-compare${changed ? " return-condition-changed" : ""}`}><span>Issued condition<strong>{issued}</strong></span><span>Return check<strong>{returnCondition}</strong></span>{changed && <strong className="return-condition-alert">Condition differs from issue</strong>}</div>; })()}<div className="form-grid"><label>Returned by<input required value={returnerName} onChange={(event) => setReturnerName(event.target.value)} readOnly={Boolean(movements.find((movement) => movement.movementId === returnMovementId)?.returnerSignature)} /></label><label>Received by<input required value={receiverName} onChange={(event) => setReceiverName(event.target.value)} /></label><label>Returning as<select value={returnerRole} disabled={Boolean(movements.find((movement) => movement.movementId === returnMovementId)?.returnerSignature)} onChange={(event) => setReturnerRole(event.target.value as "BORROWER" | "AUTHORIZED_DELEGATE")}><option value="BORROWER">Borrower</option><option value="AUTHORIZED_DELEGATE">Authorised representative</option></select></label></div>{returnerSignature ? <p className="inline-success">Returner signature received. Sign below to confirm the file is back in Registry.</p> : <SignaturePad label="Borrower or delegate signature" value={returnerSignature} onChange={setReturnerSignature} disabled={!canIssue} />}<SignaturePad label="Receiving officer signature" value={receiverSignature} onChange={setReceiverSignature} disabled={!canIssue} /><label>Condition on return<select value={returnCondition} onChange={(event) => setReturnCondition(event.target.value as FileCondition)}><option value="GOOD">Good</option><option value="INCOMPLETE">Incomplete</option><option value="DAMAGED">Damaged</option><option value="MISSING">Missing</option></select></label><label>Condition note<textarea value={returnConditionNote} maxLength={500} onChange={(event) => setReturnConditionNote(event.target.value)} placeholder={returnCondition === "DAMAGED" ? "Describe the damage (required)" : "Optional note"} /></label>{returnError && <p className="inline-error" role="alert">{returnError}</p>}<button className="primary-action" type="submit" disabled={!canIssue}>Confirm receipt</button></form></div>}
+    {returnMovementId && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) closeReturnDialog(); }}><form className="registry-modal return-modal" role="dialog" aria-modal="true" aria-labelledby="return-modal-title" onSubmit={submitReturn}><button className="modal-close" type="button" aria-label="Close return form" onClick={closeReturnDialog}>×</button><h2 id="return-modal-title">Confirm file return</h2><p className="generated-code">{movements.find((movement) => movement.movementId === returnMovementId)?.fileNo}</p>{(() => { const movement = movements.find((item) => item.movementId === returnMovementId); const file = files.find((item) => item.fileNo === movement?.fileNo); const issued = movement?.issueCondition ?? "GOOD"; const changed = issued !== returnCondition; return <><p className="movement-file-context">Registered shelf: <strong>{file?.location || "Unassigned"}</strong>{file && permissions.includes("LOCATIONS_READ") && <> · <Link to={`/app/locations?file=${encodeURIComponent(file.fileNo)}`}>Review location</Link></>}{file && permissions.includes("ARCHIVE_READ") && <> · <Link to={`/app/archive?file=${encodeURIComponent(file.fileNo)}`}>Open softcopy</Link></>}</p><div className={`return-condition-compare${changed ? " return-condition-changed" : ""}`}><span>Issued condition<strong>{issued}</strong></span><span>Return check<strong>{returnCondition}</strong></span>{changed && <strong className="return-condition-alert">Condition differs from issue</strong>}</div></>; })()}<div className="form-grid"><label>Returned by<input required value={returnerName} onChange={(event) => setReturnerName(event.target.value)} readOnly={Boolean(movements.find((movement) => movement.movementId === returnMovementId)?.returnerSignature)} /></label><label>Received by<input required value={receiverName} onChange={(event) => setReceiverName(event.target.value)} /></label><label>Returning as<select value={returnerRole} disabled={Boolean(movements.find((movement) => movement.movementId === returnMovementId)?.returnerSignature)} onChange={(event) => setReturnerRole(event.target.value as "BORROWER" | "AUTHORIZED_DELEGATE")}><option value="BORROWER">Borrower</option><option value="AUTHORIZED_DELEGATE">Authorised representative</option></select></label></div>{returnerSignature ? <p className="inline-success">Returner signature received. Sign below to confirm the file is back in Registry.</p> : <SignaturePad label="Borrower or delegate signature" value={returnerSignature} onChange={setReturnerSignature} disabled={!canIssue} />}<SignaturePad label="Receiving officer signature" value={receiverSignature} onChange={setReceiverSignature} disabled={!canIssue} /><label>Condition on return<select value={returnCondition} onChange={(event) => setReturnCondition(event.target.value as FileCondition)}><option value="GOOD">Good</option><option value="INCOMPLETE">Incomplete</option><option value="DAMAGED">Damaged</option><option value="MISSING">Missing</option></select></label><label>Condition note<textarea value={returnConditionNote} maxLength={500} onChange={(event) => setReturnConditionNote(event.target.value)} placeholder={returnCondition === "DAMAGED" ? "Describe the damage (required)" : "Optional note"} /></label>{returnError && <p className="inline-error" role="alert">{returnError}</p>}<button className="primary-action" type="submit" disabled={!canIssue}>Confirm receipt</button></form></div>}
   </section>;
 }
