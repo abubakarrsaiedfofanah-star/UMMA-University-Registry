@@ -52,9 +52,9 @@ export function LoginPage() {
     <main className="login-wrap">
       <form className="login-card" onSubmit={submit}>
         <img src={`${import.meta.env.BASE_URL}umma-logo.svg`} alt="Umma University logo" />
-        <span className="eyebrow">INTERNAL STAFF ACCESS</span>
-        <h1>Registry sign in</h1>
-        <p>Use your authorized university staff account.</p>
+        <span className="eyebrow">PRIVATE ADMIN ACCESS</span>
+        <h1>Registry admin sign in</h1>
+        <p>Sign in with your authorised university administrator account.</p>
         {demoEnabled && <aside className="demo-credentials demo-entry" aria-label="Demo account"><div className="demo-heading"><strong>Want to explore first?</strong><span>Sample data · no real student records</span></div><button className="demo-open" type="button" disabled={busy} onClick={() => void openDemo()}>{busy ? "Opening demo…" : "Open demo dashboard"}</button><details><summary>Show demo sign-in details</summary><span>Email: <code>{DEMO_EMAIL}</code></span><span>Password: <code>{DEMO_PASSWORD}</code></span><button className="demo-fill" type="button" onClick={fillDemoCredentials}>Fill sign-in form</button></details></aside>}
         <label>Email address<span className="login-input-wrap"><input className={!showEmail ? "is-masked" : ""} type="email" autoComplete="username" value={email} onChange={(event) => setEmail(event.target.value)} required /><button className="login-visibility-toggle" type="button" aria-label={showEmail ? "Hide email" : "Show email"} aria-pressed={!showEmail} onClick={() => setShowEmail((visible) => !visible)}>{showEmail ? <EyeOff size={18} /> : <Eye size={18} />}</button></span></label>
         <label>Password<span className="login-input-wrap"><input type={showPassword ? "text" : "password"} autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} required /><button className="login-visibility-toggle" type="button" aria-label={showPassword ? "Hide password" : "Show password"} aria-pressed={showPassword} onClick={() => setShowPassword((visible) => !visible)}>{showPassword ? <EyeOff size={18} /> : <Eye size={18} />}</button></span></label>

@@ -44,7 +44,7 @@ export function AppLayout() {
     desktopQuery.addEventListener("change", closeOnDesktop);
     return () => { window.removeEventListener("keydown", handleKeydown); desktopQuery.removeEventListener("change", closeOnDesktop); document.body.style.overflow = previousOverflow; menuButton.current?.focus(); };
   }, [menuOpen]);
-  async function handleSignOut() { await signOut(); navigate("/login"); }
+  async function handleSignOut() { await signOut(); navigate("/admin"); }
   useEffect(() => {
     let warningTimer = 0;
     let expiryTimer = 0;
@@ -66,7 +66,7 @@ export function AppLayout() {
     <a className="skip-link" href="#main-content">Skip to main content</a>
     {menuOpen && <button className="menu-backdrop" type="button" tabIndex={-1} aria-label="Close navigation menu" onClick={closeMenu} />}
     <aside className={`sidebar${menuOpen ? " menu-open" : ""}`} role={menuOpen ? "dialog" : undefined} aria-label={menuOpen ? "Registry navigation" : undefined} aria-modal={menuOpen ? true : undefined}>
-      <div className="sidebar-header"><div className="sidebar-brand"><img src={`${import.meta.env.BASE_URL}umma-mark.svg`} alt="" /><span>UMMA Registry<small>Staff workspace</small></span></div><button ref={menuButton} className="menu-toggle" type="button" aria-label={menuOpen ? "Close navigation menu" : "Open navigation menu"} aria-haspopup="dialog" aria-expanded={menuOpen} aria-controls="registry-navigation" onClick={() => setMenuOpen((open) => !open)}><span /><span /><span /></button></div>
+      <div className="sidebar-header"><div className="sidebar-brand"><img src={`${import.meta.env.BASE_URL}umma-mark.svg`} alt="" /><span>UMMA Registry<small>Admin portal</small></span></div><button ref={menuButton} className="menu-toggle" type="button" aria-label={menuOpen ? "Close navigation menu" : "Open navigation menu"} aria-haspopup="dialog" aria-expanded={menuOpen} aria-controls="registry-navigation" onClick={() => setMenuOpen((open) => !open)}><span /><span /><span /></button></div>
       <nav id="registry-navigation" aria-label="Registry sections">{accessLoading ? <p className="sidebar-loading">Loading your access…</p> : linkGroups.map((group) => {
         const allowed = group.items.filter(([, , permission]) => permissions.includes(permission));
         return allowed.length ? <section className="sidebar-nav-group" key={group.label} aria-label={group.label}><h2>{group.label}</h2>{allowed.map(([path, label]) => <NavLink key={path || "dashboard"} end={!path} to={`/app${path ? `/${path}` : ""}`} onClick={closeMenu}>{label}{path === "requests" && newRequestCount > 0 && <span className="sidebar-count">{newRequestCount}</span>}</NavLink>)}</section> : null;
@@ -75,7 +75,7 @@ export function AppLayout() {
       <button className="signout" type="button" onClick={() => { closeMenu(); void handleSignOut(); }}>Sign out</button>
     </aside>
     <section className="app-content">
-      <header className="app-topbar"><span>Registry Management{roles.length > 0 && <small className="session-role">{roles.map((role) => roleLabels[role] ?? role.replace(/_/g, " ")).join(" · ")}</small>}</span><QuickSearch /><RegistryNotifications /><span className="app-session"><span>{user?.email ?? "Staff session"}</span>{isDemo && <strong className="demo-badge">DEMO · SAMPLE DATA</strong>}<InstallAppButton /></span></header>
+      <header className="app-topbar"><span>UMMA Registry Admin{roles.length > 0 && <small className="session-role">{roles.map((role) => roleLabels[role] ?? role.replace(/_/g, " ")).join(" · ")}</small>}</span><QuickSearch /><RegistryNotifications /><span className="app-session"><span>{user?.email ?? "Administrator session"}</span>{isDemo && <strong className="demo-badge">DEMO · SAMPLE DATA</strong>}<InstallAppButton /></span></header>
       <main className="app-page" id="main-content" tabIndex={-1}><Outlet /></main>
     </section>
     {idleWarning && <div className="idle-session-notice" role="alertdialog" aria-labelledby="idle-session-title" aria-describedby="idle-session-description"><strong id="idle-session-title">Session ending soon</strong><span id="idle-session-description">You’ll be signed out after 20 minutes without activity. Move or press a key to continue working.</span><button type="button" className="secondary-action" onClick={() => window.dispatchEvent(new Event("pointerdown"))}>Continue session</button></div>}

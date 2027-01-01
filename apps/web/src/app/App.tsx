@@ -56,7 +56,8 @@ export function App() {
       <Route path="/return/:token" element={<ReturnFilePage />} />
       <Route path="/authorize/:token" element={<Navigate to="/request-status" replace />} />
     </Route>
-    <Route path="/login" element={<LoginPage />} />
+    <Route path="/admin" element={<LoginPage />} />
+    <Route path="/login" element={<Navigate to="/admin" replace />} />
     <Route path="/app" element={<ProtectedRoute><AppLayout /></ProtectedRoute>}>
       <Route index element={<ProtectedRoute permission="DASHBOARD_VIEW"><DashboardPage /></ProtectedRoute>} />
       <Route path="students" element={<ProtectedRoute permission="STUDENTS_READ"><StudentsPage /></ProtectedRoute>} />
