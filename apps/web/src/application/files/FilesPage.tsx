@@ -226,7 +226,7 @@ export function FilesPage() {
         <div className="registry-actions">
           {permissions.includes("LOCATIONS_READ") && <Link className="secondary-action" to={`/app/locations?file=${encodeURIComponent(selected.fileNo)}`}>Open physical location</Link>}
           {permissions.includes("ARCHIVE_READ") && <Link className="secondary-action" to={`/app/archive?file=${encodeURIComponent(selected.fileNo)}`}>Open softcopy archive</Link>}
-          {permissions.includes("MOVEMENTS_READ") && <Link className="secondary-action" to={`/app/movements?file=${encodeURIComponent(selected.fileNo)}`}>View file movements</Link>}
+          {permissions.includes("MOVEMENTS_READ") && <Link className="secondary-action" to={`/app/movements?focusFile=${encodeURIComponent(selected.fileNo)}`}>View file movements</Link>}
           {permissions.includes("BARCODES_USE") && <><Link className="secondary-action" to={`/app/barcodes?file=${encodeURIComponent(selected.fileNo)}`}>Print file label</Link><Link className="secondary-action" to={`/app/barcodes?file=${encodeURIComponent(selected.fileNo)}&type=location`}>Print location label</Link></>}
           {permissions.includes("MOVEMENTS_WRITE") && (selected.fileStatus === "ACTIVE" || selected.fileStatus === "INCOMPLETE") && <Link className="primary-action" to={`/app/movements?file=${encodeURIComponent(selected.fileNo)}#issue-file`}>Issue file</Link>}
         </div>

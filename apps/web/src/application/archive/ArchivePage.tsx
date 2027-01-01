@@ -84,7 +84,6 @@ export function ArchivePage() {
       await saveDigitalArchiveDocument(sample);
       if (!active) return;
       setDocuments([sample, ...items]);
-      setSearch(sample.fileNo);
       setMessage({ fileNo: sample.fileNo, text: "Fictional sample PDF indexed to this registered file, volume, and physical part.", error: false });
       if (sampleFile.scanStatus === "NOT-SCANNED") updateScanStatus(sampleFile.fileNo, "SCANNED");
     }).catch((error: unknown) => {
@@ -93,9 +92,10 @@ export function ArchivePage() {
     return () => { active = false; };
   }, [canManage, files, updateScanStatus]);
 
-  const filteredFiles = useMemo(() => files.filter((file) =>
-    `${file.fileNo} ${file.admissionNo} ${file.studentName} ${file.location} ${file.school} ${file.programme} ${file.fileStatus}`.toLowerCase().includes(search.trim().toLowerCase()),
-  ), [files, search]);
+  const focusedFile = requestedFileNo ? files.find((file) => file.fileNo.trim().toUpperCase() === requestedFileNo.trim().toUpperCase()) : undefined;
+  const filteredFiles = useMemo(() => files.filter((file) => requestedFileNo
+    ? file.fileNo.trim().toUpperCase() === requestedFileNo.trim().toUpperCase()
+    : `${file.fileNo} ${file.admissionNo} ${file.studentName} ${file.location} ${file.school} ${file.programme} ${file.fileStatus}`.toLowerCase().includes(search.trim().toLowerCase())), [files, search, requestedFileNo]);
   const missingPhysicalCount = files.filter((file) => file.fileStatus === "MISSING" || file.conditionStatus === "MISSING").length;
   const filesWithDigitalCopy = new Set(documents.map((document) => document.fileNo));
   const recoveredCount = files.filter((file) => (file.fileStatus === "MISSING" || file.conditionStatus === "MISSING") && filesWithDigitalCopy.has(file.fileNo)).length;
@@ -172,10 +172,9 @@ export function ArchivePage() {
   }
 
   return <section className="registry-page archive-page" aria-labelledby="page-title">
-    <div className="registry-heading archive-heading"><div><p className="archive-kicker">REGISTRY · DIGITAL RECORDS</p><h1 id="page-title">Softcopy archive</h1><p className="registry-subtitle">Find an indexed PDF when a physical folder is missing, out, or hard to retrieve.</p></div></div>
+    <div className="registry-heading archive-heading"><div><p className="archive-kicker">REGISTRY · DIGITAL RECORDS</p><h1 id="page-title">{focusedFile ? `${focusedFile.studentName} · softcopy` : "Softcopy archive"}</h1><p className="registry-subtitle">{focusedFile ? `PDF copies linked to file ${focusedFile.fileNo}, volume ${focusedFile.volume}, and its recorded physical folder parts.` : "Find an indexed PDF when a physical folder is missing, out, or hard to retrieve."}</p></div></div>
     <aside className="archive-demo-notice" role="note"><strong>Local demo archive</strong><span>PDFs are stored in this browser only and do not sync to other devices. Use sample documents only. Do not upload real student records here.</span></aside>
-    <div className="archive-summary" aria-label="Digital archive summary"><article><span>Indexed PDFs</span><strong>{documents.length}</strong></article><article><span>Physical files marked missing</span><strong>{missingPhysicalCount}</strong></article><article><span>Missing files with a PDF copy</span><strong>{recoveredCount}</strong></article></div>
-    <label className="registry-search archive-search">Search file records<input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="File number, registration, student, or shelf position" /></label>
+    {requestedFileNo ? focusedFile ? <div className="archive-focus-banner"><span>Showing this student file only</span><strong>{focusedFile.fileNo}</strong><span>{focusedFile.admissionNo} · {focusedFile.location || "Shelf position unassigned"}</span><Link to="/app/archive">View all softcopies</Link></div> : <p className="archive-error" role="alert">File {requestedFileNo} is not available in the current Registry records. <Link to="/app/archive">Return to the full archive</Link>.</p> : <><div className="archive-summary" aria-label="Digital archive summary"><article><span>Indexed PDFs</span><strong>{documents.length}</strong></article><article><span>Physical files marked missing</span><strong>{missingPhysicalCount}</strong></article><article><span>Missing files with a PDF copy</span><strong>{recoveredCount}</strong></article></div><label className="registry-search archive-search">Search file records<input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="File number, registration, student, or shelf position" /></label></>}
     {loadError && <p className="archive-error" role="alert">{loadError}</p>}
     {loading ? <p className="empty-state">Opening the local archive…</p> : filteredFiles.length ? <div className="archive-record-list">
       {filteredFiles.map((file) => {
