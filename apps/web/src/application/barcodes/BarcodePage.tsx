@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import JsBarcode from "jsbarcode";
 import { Link, useSearchParams } from "react-router-dom";
 import { useRegistryDemo } from "../shared/RegistryDemoContext";
+import { parsePhysicalLocation } from "../shared/physicalLocation";
 import { QUALIFICATION_LABELS, SCHOOL_CATALOG, programmeLabel } from "../shared/academicCatalog";
 import "../shared/RegistryPages.css";
 import "./BarcodePage.css";
@@ -35,8 +36,8 @@ export function BarcodePage() {
   const streamRef = useRef<MediaStream | null>(null);
   const scanFrameRef = useRef<number | null>(null);
   const file = files.find((item) => item.fileNo === fileNo);
-  const position = file?.location.match(/^C(\d+)-S(\d+)-P(\d+)$/);
-  const readablePosition = position ? `Cabinet C${position[1]} · Section ${Number(position[2])} · Position ${String(Number(position[3])).padStart(3, "0")} of 060` : "Position unassigned";
+  const position = parsePhysicalLocation(file?.location);
+  const readablePosition = position ? `Cabinet ${position.cabinetCode} · Section ${position.sectionNumber} · Position ${String(position.positionNumber).padStart(3, "0")} of 060` : "Position unassigned";
   const groupLabel = file ? `${SCHOOL_CATALOG.find((item) => item.code === file.school)?.shortName ?? file.school} · ${programmeLabel(file.programme)} · ${QUALIFICATION_LABELS[file.level ?? "Bachelor"]}` : "";
   const barcodeValue = file?.fileNo.trim().toUpperCase() ?? "";
   const labelBarcodeValue = printType === "location" ? file?.location.trim().toUpperCase() ?? "" : barcodeValue;
@@ -173,7 +174,7 @@ export function BarcodePage() {
             <button type="button" aria-pressed={printType === "outcard"} disabled={file.fileStatus !== "OUT"} onClick={() => selectType("outcard")}>Out-card</button>
           </div>
           {!duplicateBarcode && <article className={`sticker-preview sticker-preview-${printType}`} aria-label={`${labelTitle} preview`}>
-            <header className="sticker-brand"><img src="/umma-mark.svg" alt="" /><span><strong>UMMA UNIVERSITY</strong><small>REGISTRY DEPARTMENT</small></span><b className={outCardOverdue ? "is-overdue" : undefined}>{printType === "file" ? "FILE ID" : printType === "location" ? "SHELF POSITION" : outCardOverdue ? "OVERDUE" : "ON LOAN"}</b></header>
+            <header className="sticker-brand"><img src={`${import.meta.env.BASE_URL}umma-mark.svg`} alt="" /><span><strong>UMMA UNIVERSITY</strong><small>REGISTRY DEPARTMENT</small></span><b className={outCardOverdue ? "is-overdue" : undefined}>{printType === "file" ? "FILE ID" : printType === "location" ? "SHELF POSITION" : outCardOverdue ? "OVERDUE" : "ON LOAN"}</b></header>
             <div className="sticker-preview-barcode"><svg ref={barcodeRef} role="img" aria-label={`Barcode ${labelBarcodeValue}`} /></div>
             <strong className="sticker-primary-code">{printType === "outcard" ? `OUT · ${barcodeValue}` : labelBarcodeValue}</strong>
             {printType === "file" ? <><span className="sticker-subtitle">Registration {file.admissionNo}</span><span className="sticker-meta">{groupLabel}</span><span className="sticker-caption">{file.studentName} · {file.location || "Unassigned"}</span></> : printType === "location" ? <><span className="sticker-meta">{readablePosition}</span><span className="sticker-caption">{groupLabel} · File {file.fileNo}</span></> : <><span className="sticker-subtitle">{file.studentName}</span><span className="sticker-meta">Registration {file.admissionNo} · Due {file.dueDate ?? "—"}</span></>}
@@ -187,7 +188,7 @@ export function BarcodePage() {
         {!file && <p className="empty-state">{demoEnabled ? "Select a file to prepare its sticker." : "No files available."}</p>}
       </div>
       {file && !duplicateBarcode && <div className={`print-sheet print-${printType}`} aria-hidden="true">
-        <header className="print-brand"><img src="/umma-mark.svg" alt="" /><span><strong>UMMA UNIVERSITY</strong><small>REGISTRY DEPARTMENT</small></span><b className={outCardOverdue ? "is-overdue" : undefined}>{printType === "file" ? "FILE ID" : printType === "location" ? "SHELF POSITION" : outCardOverdue ? "OVERDUE" : "ON LOAN"}</b></header>
+        <header className="print-brand"><img src={`${import.meta.env.BASE_URL}umma-mark.svg`} alt="" /><span><strong>UMMA UNIVERSITY</strong><small>REGISTRY DEPARTMENT</small></span><b className={outCardOverdue ? "is-overdue" : undefined}>{printType === "file" ? "FILE ID" : printType === "location" ? "SHELF POSITION" : outCardOverdue ? "OVERDUE" : "ON LOAN"}</b></header>
         <svg ref={printBarcodeRef} />
         <strong className="print-primary-code">{printType === "outcard" ? `OUT · ${barcodeValue}` : labelBarcodeValue}</strong>
         {printType === "file" ? <><span>REG {file.admissionNo} · {groupLabel}</span><small>{file.studentName} · {file.location || "POSITION UNASSIGNED"}</small></> : printType === "location" ? <><span>{readablePosition.toUpperCase()}</span><small>{groupLabel} · FILE {file.fileNo}</small></> : <><span>{file.studentName} · REG {file.admissionNo}</span><small>RETURN BY {file.dueDate ?? "—"}</small></>}

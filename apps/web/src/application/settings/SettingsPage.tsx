@@ -7,10 +7,10 @@ import "../shared/RegistryPages.css";
 import "./SettingsPage.css";
 
 const codeRows = [
-  ["School", "S + letters", "SBIT"], ["Programme", "Short programme code", "BSIT"], ["Level", "1â€“3 letters", "B / D / C / PGD / M / P"],
+  ["School", "S + letters", "SBIT"], ["Programme", "Short programme code", "BSIT"], ["Level", "1–3 letters", "B / D / C / PGD / M / P"],
   ["Intake", "MMM-MMM + YY", "SEP-DEC26"], ["Registration number", "University assigned · globally unique", "00065166"],
   ["Student ID", "Permanent person identifier", "STU-[unique ID]"], ["Physical file / barcode", "UMF + serial", "UMF-000001"],
-  ["Volume", "V + number", "V2"], ["Part", "Aâ€“F", "A / B / C / D / E / F"], ["Form", "F + number", "F4"],
+  ["Volume", "V + number", "V2"], ["Part", "A–F", "A / B / C / D / E / F"], ["Form", "F + number", "F4"],
   ["Cabinet", "C + 2 digits · shared schools", "C01"], ["Section", "01-06 · 60 files each", "S02"], ["Position", "001-060", "P041"],
   ["Location", "Cnn-Snn-Pnnn", "C03-S02-P041"], ["Out-card", "OUT-[File ID]", "OUT-UMF-000001"],
   ["Movement ID", "MV-YYYY-nnnnn", "MV-2027-00041"], ["Register entry", "[Register]-YYYY-nnn", "MFL-2027-003"],
@@ -23,7 +23,7 @@ const schools = [
   ["SSIS", "School of Sharia"],
 ] as const;
 const initialColours: Record<string, string> = { SBIT: "Blue", SESS: "Yellow", SONAM: "Green", SLS: "Grey", SSIS: "Orange" };
-const schoolColors = [["SBIT", "JAN-APR", "Red"], ["SESS", "SEP-DEC", "Purple"], ["SONAM", "MAY-AUG", "White"], ["SLS", "â€”", "â€”"], ["SSIS", "â€”", "â€”"]];
+const schoolColors = [["SBIT", "JAN-APR", "Red"], ["SESS", "SEP-DEC", "Purple"], ["SONAM", "MAY-AUG", "White"], ["SLS", "—", "—"], ["SSIS", "—", "—"]];
 const palette = ["Blue", "Green", "Yellow", "Orange", "Grey", "Red", "Purple", "White"];
 const statuses = ["FILE: ACTIVE", "FILE: OUT", "FILE: INCOMPLETE", "FILE: MISSING", "FILE: CLOSED", "FILE: RECONSTRUCTED", "FILE: TRANSFERRED", "ACADEMIC: CURRENT", "ACADEMIC: GRADUATED", "ACADEMIC: DEFERRED", "ACADEMIC: WITHDRAWN", "ACADEMIC: DISCONTINUED", "DISCIPLINARY: SUSPENDED", "DISCIPLINARY: EXPELLED", "SCAN: NOT-SCANNED", "SCAN: SCANNED", "SCAN: VERIFIED"];
 
@@ -234,7 +234,7 @@ export function SettingsPage() {
     <section className="registry-form settings-panel" aria-labelledby="colour-title">
       <div><h2 id="colour-title">Folder colours</h2><p className="generated-code">Choose the reference colour for each school folder. Updates are logged for staff accounts.</p></div>
       <div className="settings-colours">{schools.map(([code, name]) => <label key={code}>{name}<select value={colours[code]} onChange={(event) => setColours((current) => ({ ...current, [code]: event.target.value }))}>{palette.map((colour) => <option key={colour}>{colour}</option>)}</select></label>)}</div>
-      <div className="registry-actions"><button className="primary-action" type="button" onClick={() => void saveColours()} disabled={saving}>{saving ? "Savingâ€¦" : "Save folder colours"}</button></div>
+      <div className="registry-actions"><button className="primary-action" type="button" onClick={() => void saveColours()} disabled={saving}>{saving ? "Saving…" : "Save folder colours"}</button></div>
     </section>
     <section className="role-panel connection-readiness" aria-labelledby="mfa-title"><h2 id="mfa-title">Staff sign-in protection</h2><p role="status" aria-live="polite">{mfaStatus}</p><p className="generated-code">The portal signs staff out after 20 minutes without activity. Mandatory MFA must also be required in the university identity policy; this status check does not enforce MFA.</p></section>
     <section className="role-panel backup-health" aria-labelledby="backup-health-title"><h2 id="backup-health-title">Backup health</h2>{isDemo ? <p>Demo only · no scheduled backup. {backupRequestedAt ? `Last download requested in this browser: ${new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(new Date(backupRequestedAt))}.` : "No backup download recorded in this browser."} {backupVerifiedAt ? `Last encrypted archive check: ${new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(new Date(backupVerifiedAt))}.` : "No archive verification recorded in this browser."} {(!backupRequestedAt || Date.now() - new Date(backupRequestedAt).getTime() > 30 * 24 * 60 * 60 * 1000) ? "Reminder: download an encrypted backup after major changes and at least monthly." : "Keep the encrypted file secure and store its passphrase separately."}</p> : supabase ? <p>Not verified · the database is connected, but this portal has no backup health endpoint. Confirm scheduled backups and restore drills in the university database project.</p> : <p>Unavailable · no shared database is configured.</p>}</section>

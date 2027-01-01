@@ -51,7 +51,7 @@ export function LoginPage() {
   return (
     <main className="login-wrap">
       <form className="login-card" onSubmit={submit}>
-        <img src="/umma-logo.svg" alt="Umma University logo" />
+        <img src={`${import.meta.env.BASE_URL}umma-logo.svg`} alt="Umma University logo" />
         <span className="eyebrow">INTERNAL STAFF ACCESS</span>
         <h1>Registry sign in</h1>
         <p>Use your authorized university staff account.</p>

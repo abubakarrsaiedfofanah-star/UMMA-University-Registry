@@ -3,6 +3,7 @@ import { useAuth } from "../../services/auth/useAuth";
 import { LOCAL_DEMO_ENABLED } from "../../services/auth/demo";
 import { QUALIFICATION_LEVELS, normalizeQualification as normalizeCatalogQualification, resolveProgramme, type QualificationLevel } from "./academicCatalog";
 import { readImportSnapshot, saveImportSnapshot } from "./importBatchStore";
+import { formatPhysicalLocation, isCanonicalPhysicalLocation, normalizePhysicalLocation, parsePhysicalLocation } from "./physicalLocation";
 
 export type AcademicStatus = "CURRENT" | "DEFERRED" | "WITHDRAWN" | "DISCONTINUED" | "GRADUATED";
 export type FileCondition = "GOOD" | "INCOMPLETE" | "DAMAGED" | "MISSING";
@@ -99,7 +100,7 @@ type RegistryDemoValue = {
   updateStudentStatus: (fileNo: string, status: DemoFile["studentStatus"], effectiveMonth: string, recordedBy: string) => void;
   addDisciplinaryEvent: (fileNo: string, event: Omit<DisciplinaryEvent, "eventId" | "recordedAt" | "recordedBy">, recordedBy: string) => void;
   updateScanStatus: (fileNo: string, status: DemoFile["scanStatus"]) => boolean;
-  updateParts: (fileNo: string, parts: string[]) => void;
+  updateParts: (fileNo: string, parts: string[]) => string | null;
   updateFileCondition: (fileNo: string, status: FileCondition, note: string, checkedBy: string) => string | null;
 };
 
@@ -131,11 +132,7 @@ type LegacyStudentStatus = AcademicStatus | "PAST" | "SUSPENDED" | "EXPELLED";
 type LegacyFile = Omit<DemoFile, "studentStatus" | "statusHistory"> & { studentStatus: LegacyStudentStatus; statusHistory?: { status: LegacyStudentStatus; effectiveMonth: string; suspensionSemesters?: number; recordedAt: string; recordedBy: string }[] };
 
 function normalizeLocation(location: string) {
-  const match = location.match(/C(\d+)-S(\d+)-P(\d+)/i);
-  if (!match) return "";
-  const cabinet = Number(match[1]); const section = Number(match[2]); const position = Number(match[3]);
-  if (!Number.isInteger(cabinet) || cabinet < 1 || !Number.isInteger(section) || section < 1 || section > 6 || !Number.isInteger(position) || position < 1 || position > 60) return "";
-  return `C${String(cabinet).padStart(2, "0")}-S${String(section).padStart(2, "0")}-P${String(position).padStart(3, "0")}`;
+  return normalizePhysicalLocation(location);
 }
 
 function normalizeFile(file: LegacyFile): DemoFile {
@@ -183,22 +180,22 @@ function readStoredCabinets(): DemoCabinet[] {
 }
 
 function allocatePosition(file: DemoFile, allFiles: DemoFile[], cabinets: DemoCabinet[], cabinetCode?: string, sectionNumber?: number) {
-  const occupiedFiles = allFiles.filter((item) => item.fileNo !== file.fileNo).map((item) => ({ file: item, match: item.location.match(/^C(\d+)-S(\d+)-P(\d+)$/) })).filter((item): item is { file: DemoFile; match: RegExpMatchArray } => Boolean(item.match));
-  const oldPosition = file.location.match(/^C(\d+)-S(\d+)-P(\d+)$/);
+  const occupiedFiles = allFiles.filter((item) => item.fileNo !== file.fileNo).map((item) => ({ file: item, position: parsePhysicalLocation(item.location) })).filter((item): item is { file: DemoFile; position: NonNullable<ReturnType<typeof parsePhysicalLocation>> } => Boolean(item.position));
+  const oldPosition = parsePhysicalLocation(file.location);
   let choices = cabinets.flatMap((cabinet) => Array.from({ length: 6 }, (_, index) => ({ cabinet: cabinet.code, section: index + 1 })));
   if (cabinetCode && sectionNumber) choices = choices.filter((choice) => choice.cabinet === cabinetCode && choice.section === sectionNumber);
-  else if (oldPosition) choices = choices.filter((choice) => !(choice.cabinet === `C${oldPosition[1]}` && choice.section === Number(oldPosition[2])));
-  const occupancy = (choice: { cabinet: string; section: number }) => occupiedFiles.filter(({ match }) => `C${match[1]}` === choice.cabinet && Number(match[2]) === choice.section).length;
+  else if (oldPosition) choices = choices.filter((choice) => !(choice.cabinet === oldPosition.cabinetCode && choice.section === oldPosition.sectionNumber));
+  const occupancy = (choice: { cabinet: string; section: number }) => occupiedFiles.filter(({ position }) => position.cabinetCode === choice.cabinet && position.sectionNumber === choice.section).length;
   choices = choices.filter((choice) => occupancy(choice) < 60);
   choices.sort((a, b) => {
-    const sameProgramme = (choice: { cabinet: string; section: number }) => occupiedFiles.some(({ file: other, match }) => `C${match[1]}` === choice.cabinet && Number(match[2]) === choice.section && other.school === file.school && other.programme === file.programme && other.level === file.level);
+    const sameProgramme = (choice: { cabinet: string; section: number }) => occupiedFiles.some(({ file: other, position }) => position.cabinetCode === choice.cabinet && position.sectionNumber === choice.section && other.school === file.school && other.programme === file.programme && other.level === file.level);
     return Number(sameProgramme(b)) - Number(sameProgramme(a)) || occupancy(b) - occupancy(a) || a.cabinet.localeCompare(b.cabinet) || a.section - b.section;
   });
   const target = choices[0];
   if (!target) return null;
-  const occupiedPositions = new Set(occupiedFiles.filter(({ match }) => `C${match[1]}` === target.cabinet && Number(match[2]) === target.section).map(({ match }) => Number(match[3])));
+  const occupiedPositions = new Set(occupiedFiles.filter(({ position }) => position.cabinetCode === target.cabinet && position.sectionNumber === target.section).map(({ position }) => position.positionNumber));
   let position = 1; while (occupiedPositions.has(position) && position <= 60) position += 1;
-  return position > 60 ? null : `${target.cabinet}-S${String(target.section).padStart(2, "0")}-P${String(position).padStart(3, "0")}`;
+  return position > 60 ? null : formatPhysicalLocation({ cabinetNumber: Number(target.cabinet.slice(1)), sectionNumber: target.section, positionNumber: position });
 }
 function readStoredMovements(): DemoMovement[] {
   try {
@@ -452,9 +449,9 @@ export function RegistryDemoProvider({ children }: { children: ReactNode }) {
       const rawLocation = inputFile.location.trim();
       const normalizedLocation = normalizeLocation(rawLocation);
       if (rawLocation && !normalizedLocation) return { created: 0, updated: 0, error: `Invalid cabinet position ${rawLocation}. Use Cnn-Snn-Pnnn, with sections 01–06 and positions 001–060.` };
-      if (normalizedLocation && !/^C\d+-S0[1-6]-P0(?:0[1-9]|[1-5]\d|60)$/.test(normalizedLocation)) return { created: 0, updated: 0, error: `Invalid cabinet position ${normalizedLocation}. Use Cnn-Snn-Pnnn within the 60-position limit.` };
-      const cabinetForLocation = normalizedLocation.match(/^C(\d+)-/)?.[1];
-      if (cabinetForLocation && !cabinetCodes.has(`C${cabinetForLocation}`)) return { created: 0, updated: 0, error: `Cabinet C${cabinetForLocation} does not exist. No rows were saved.` };
+      if (normalizedLocation && !isCanonicalPhysicalLocation(normalizedLocation)) return { created: 0, updated: 0, error: `Invalid cabinet position ${normalizedLocation}. Use Cnn-Snn-Pnnn within the 60-position limit.` };
+      const parsedLocation = parsePhysicalLocation(normalizedLocation);
+      if (parsedLocation && !cabinetCodes.has(parsedLocation.cabinetCode)) return { created: 0, updated: 0, error: `Cabinet ${parsedLocation.cabinetCode} does not exist. No rows were saved.` };
       const positionOwner = normalizedLocation ? filesByLocation.get(normalizedLocation) : undefined;
       if (positionOwner && positionOwner !== matched?.fileNo) return { created: 0, updated: 0, error: `Position ${normalizedLocation} is already occupied. No rows were saved.` };
       const status = inputFile.studentStatus ?? "CURRENT";
@@ -529,10 +526,11 @@ export function RegistryDemoProvider({ children }: { children: ReactNode }) {
     if (file.fileStatus === "MISSING" || file.conditionStatus === "MISSING") return "This file is marked missing. Record that it has been found before assigning a shelf position.";
     const cabinetList = readStoredCabinets();
     if (!cabinetList.length) return "Add a cabinet first.";
-    const currentPosition = file.location.match(/^C(\d+)-S(\d+)-P(\d+)$/);
-    if (cabinetCode && sectionNumber && currentPosition && `C${currentPosition[1]}` === cabinetCode && Number(currentPosition[2]) === sectionNumber) return file.location;
+    const currentPosition = parsePhysicalLocation(file.location);
+    if (cabinetCode && sectionNumber && currentPosition && currentPosition.cabinetCode === cabinetCode && currentPosition.sectionNumber === sectionNumber) return file.location;
     const nextLocation = allocatePosition(file, currentFiles, cabinetList, cabinetCode, sectionNumber);
     if (!nextLocation) return cabinetCode ? "That section is full or unavailable." : "All sections are full. Add another cabinet.";
+    if (nextLocation === file.location) return file.location;
     if (currentFiles.some((item) => item.fileNo !== fileNo && item.location === nextLocation)) return "That position is already occupied.";
     const reason = moveReason?.trim().slice(0, 200) || (file.location ? "Moved by Registry staff" : "Initial shelf assignment");
     const history = [...(file.locationHistory ?? []), { oldLocation: file.location, newLocation: nextLocation, changedAt: new Date().toISOString(), reason }];
@@ -547,7 +545,7 @@ export function RegistryDemoProvider({ children }: { children: ReactNode }) {
     const restoreMap = new Map(locations.map((item) => [item.fileNo, item.location]));
     const blockedFile = current.find((file) => restoreMap.has(file.fileNo) && (file.fileStatus === "OUT" || file.fileStatus === "MISSING" || file.conditionStatus === "MISSING"));
     if (blockedFile) return `${blockedFile.fileNo} is ${blockedFile.fileStatus === "OUT" ? "on loan" : "marked missing"}. Its shelf position was not changed.`;
-    if ([...restoreMap.values()].some((location) => location && (!/^C\d{2}-S0[1-6]-P0(?:0[1-9]|[1-5]\d|60)$/.test(location) || !cabinetList.some((cabinet) => location.startsWith(`${cabinet.code}-`))))) return "A previous location is no longer valid. No files were changed.";
+    if ([...restoreMap.values()].some((location) => location && (!isCanonicalPhysicalLocation(location) || !cabinetList.some((cabinet) => location.startsWith(`${cabinet.code}-`))))) return "A previous location is no longer valid. No files were changed.";
     const occupied = new Set<string>();
     for (const file of current) {
       const location = restoreMap.has(file.fileNo) ? restoreMap.get(file.fileNo)! : file.location;
@@ -559,6 +557,7 @@ export function RegistryDemoProvider({ children }: { children: ReactNode }) {
     const staged = current.map((file) => {
       if (!restoreMap.has(file.fileNo)) return file;
       const target = restoreMap.get(file.fileNo)!;
+      if (target === file.location) return file;
       return { ...file, location: target, locationHistory: [...(file.locationHistory ?? []), { oldLocation: file.location, newLocation: target, changedAt: now, reason: "Restored previous shelf move" }] };
     });
     if (!save(staged)) return "Could not save restored locations. No files were changed.";
@@ -570,18 +569,17 @@ export function RegistryDemoProvider({ children }: { children: ReactNode }) {
     const staged = readStoredFiles(); const cabinetList = readStoredCabinets();
     if (!cabinetList.length) return { assigned: 0, error: "Add a cabinet first." };
     const rank = (level?: string) => qualificationLevels.indexOf(normalizeQualification(level));
-    const pending = staged.filter((file) => !file.location.match(/^C\d+-S\d+-P\d+$/) && file.fileStatus !== "OUT" && file.fileStatus !== "MISSING" && file.conditionStatus !== "MISSING").sort((a, b) => a.school.localeCompare(b.school) || a.programme.localeCompare(b.programme) || rank(a.level) - rank(b.level) || a.admissionNo.localeCompare(b.admissionNo, undefined, { numeric: true }));
-    const skipped = staged.filter((file) => !file.location.match(/^C\d+-S\d+-P\d+$/) && (file.fileStatus === "OUT" || file.fileStatus === "MISSING" || file.conditionStatus === "MISSING")).length;
+    const pending = staged.filter((file) => !parsePhysicalLocation(file.location) && file.fileStatus !== "OUT" && file.fileStatus !== "MISSING" && file.conditionStatus !== "MISSING").sort((a, b) => a.school.localeCompare(b.school) || a.programme.localeCompare(b.programme) || rank(a.level) - rank(b.level) || a.admissionNo.localeCompare(b.admissionNo, undefined, { numeric: true }));
+    const skipped = staged.filter((file) => !parsePhysicalLocation(file.location) && (file.fileStatus === "OUT" || file.fileStatus === "MISSING" || file.conditionStatus === "MISSING")).length;
     const groupKey = (file: DemoFile) => `${file.school}\u0000${file.programme}\u0000${normalizeQualification(file.level)}`;
     const slots = cabinetList.flatMap((cabinet) => Array.from({ length: 6 }, (_, index) => ({ cabinet: cabinet.code, section: index + 1, count: 0, positions: new Set<number>(), groups: new Map<string, number>() })));
     const slotByKey = new Map(slots.map((slot) => [`${slot.cabinet}-S${String(slot.section).padStart(2, "0")}`, slot]));
     for (const file of staged) {
-      const match = file.location.match(/^C(\d+)-S(\d+)-P(\d+)$/);
-      if (!match) continue;
-      const slot = slotByKey.get(`C${match[1]}-S${String(Number(match[2])).padStart(2, "0")}`);
-      const position = Number(match[3]);
-      if (!slot || position < 1 || position > 60 || slot.positions.has(position)) continue;
-      slot.positions.add(position); slot.count += 1;
+      const position = parsePhysicalLocation(file.location);
+      if (!position) continue;
+      const slot = slotByKey.get(`${position.cabinetCode}-S${String(position.sectionNumber).padStart(2, "0")}`);
+      if (!slot || slot.positions.has(position.positionNumber)) continue;
+      slot.positions.add(position.positionNumber); slot.count += 1;
       const key = groupKey(file); slot.groups.set(key, (slot.groups.get(key) ?? 0) + 1);
     }
     const stagedIndexByNo = new Map(staged.map((file, index) => [file.fileNo, index]));
@@ -842,15 +840,17 @@ export function RegistryDemoProvider({ children }: { children: ReactNode }) {
   }
 
   function updateParts(fileNo: string, parts: string[]) {
-    if (!isDemo || !LOCAL_DEMO_ENABLED || !permissions.includes("FILES_WRITE")) return;
+    if (!isDemo || !LOCAL_DEMO_ENABLED || !permissions.includes("FILES_WRITE")) return "Your account cannot update physical file parts.";
+    if (!files.some((item) => item.fileNo === fileNo)) return "This physical file record is no longer available. Refresh and try again.";
     const uniqueParts = [...new Set(parts)].filter((part) => ["A", "B", "C", "D", "E", "F"].includes(part));
-    save(files.map((item) => {
+    const saved = save(files.map((item) => {
       if (item.fileNo !== fileNo) return item;
       const fileStatus = item.fileStatus === "OUT" || item.fileStatus === "MISSING" || item.fileStatus === "CLOSED" || item.fileStatus === "RECONSTRUCTED" || item.fileStatus === "TRANSFERRED"
         ? item.fileStatus
         : uniqueParts.length === 6 ? "ACTIVE" : "INCOMPLETE";
       return { ...item, parts: uniqueParts, completeness: uniqueParts.length === 6 ? "COMPLETE" : "INCOMPLETE", conditionStatus: item.conditionStatus === "DAMAGED" || item.conditionStatus === "MISSING" ? item.conditionStatus : uniqueParts.length === 6 ? "GOOD" : "INCOMPLETE", fileStatus };
     }));
+    return saved ? null : "Could not save file parts. Existing file details were kept; check browser storage and try again.";
   }
 
   function updateFileCondition(fileNo: string, status: FileCondition, note: string, checkedBy: string) {

@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { useAuth } from "../../services/auth/useAuth";
+import { listDigitalArchiveDocuments } from "../archive/digitalArchiveStore";
 import { useRegistryDemo, type FileCondition, type QualificationLevel } from "../shared/RegistryDemoContext";
+import { meaningfulLocationHistory } from "../shared/physicalLocation";
 import { QUALIFICATION_LABELS, QUALIFICATION_LEVELS, SCHOOL_CATALOG, normalizeQualification, programmeLabel, programmeMatches, programmesFor, resolveProgramme } from "../shared/academicCatalog";
 import "../shared/RegistryPages.css";
 
@@ -30,6 +32,8 @@ export function FilesPage() {
   const selected = files.find((file) => file.fileNo === selectedFileNo) ?? null;
   const [conditionNote, setConditionNote] = useState("");
   const [conditionMessage, setConditionMessage] = useState("");
+  const [partsBusy, setPartsBusy] = useState(false);
+  const [partsMessage, setPartsMessage] = useState("");
   const [formError, setFormError] = useState("");
   const [savedMessage, setSavedMessage] = useState("");
   const [admissionNo, setAdmissionNo] = useState("");
@@ -101,6 +105,36 @@ export function FilesPage() {
     setConditionMessage(result ?? `Condition saved as ${nextStatus}.`);
   }
 
+  async function changeFilePart(part: string, checked: boolean) {
+    if (!selected || !canWrite || partsBusy) return;
+    const fileNo = selected.fileNo;
+    const volume = selected.volume;
+    const nextParts = checked ? [...selected.parts, part] : selected.parts.filter((item) => item !== part);
+    setPartsMessage("");
+    if (!checked) {
+      setPartsBusy(true);
+      try {
+        const documents = await listDigitalArchiveDocuments();
+        const linkedCopy = documents.find((document) => document.fileNo.trim().toUpperCase() === fileNo.trim().toUpperCase()
+          && (document.volumeNumber ?? 1) === volume
+          && document.partCode.trim().toUpperCase() === part.toUpperCase());
+        if (linkedCopy) {
+          setPartsMessage(`Part ${part} cannot be removed because ${linkedCopy.fileName} is indexed to it. Keep the physical part linked or resolve the PDF record first.`);
+          return;
+        }
+      } catch {
+        setPartsMessage("The softcopy archive could not be checked. The part was kept; try again when archive storage is available.");
+        return;
+      } finally {
+        setPartsBusy(false);
+      }
+    }
+    if (selectedFileNo === fileNo) {
+      const result = updateParts(fileNo, nextParts);
+      setPartsMessage(result ?? "Physical file parts and completeness were updated.");
+    }
+  }
+
   function applyBulkCondition() {
     if (!canWrite || !bulkSelection.length) return;
     const eligible = bulkSelection.filter((fileNo) => !["OUT", "CLOSED", "TRANSFERRED"].includes(files.find((file) => file.fileNo === fileNo)?.fileStatus ?? ""));
@@ -124,10 +158,10 @@ export function FilesPage() {
     ...(selected.statusHistory ?? []).map((entry) => ({ at: entry.recordedAt, title: `Student status: ${entry.status}`, detail: `Effective ${entry.effectiveMonth} · recorded by ${entry.recordedBy}` })),
     ...(selected.conditionHistory ?? []).map((entry) => ({ at: entry.changedAt, title: `File condition: ${entry.status}`, detail: `${entry.note || "No note"} · recorded by ${entry.changedBy}` })),
     ...requests.filter((request) => request.fileNo === selected.fileNo).map((request) => ({ at: request.requestedAt, title: `File request: ${request.status.replace("_", " ")}`, detail: `${request.requesterName} · needed by ${request.neededBy}${request.staffNote ? ` · ${request.staffNote}` : ""}` })),
-    ...(selected.locationHistory ?? []).map((entry) => ({ at: entry.changedAt, title: "Location", detail: `${entry.oldLocation || "Unassigned"} â†’ ${entry.newLocation} Â· ${entry.reason}` })),
+    ...meaningfulLocationHistory(selected.locationHistory ?? []).map((entry) => ({ at: entry.changedAt, title: "Location", detail: `${entry.oldLocation || "Unassigned"} → ${entry.newLocation} · ${entry.reason}` })),
     ...movements.filter((movement) => movement.fileNo === selected.fileNo).flatMap((movement) => [
-      { at: movement.dateOut, title: "Issued", detail: `${movement.borrower} Â· ${movement.office} Â· due ${movement.dateDue}` },
-      ...(movement.dateIn ? [{ at: movement.dateIn, title: "Returned", detail: `${movement.returnerName ?? movement.borrower} Â· received by ${movement.receiverName ?? "Registry"}` }] : []),
+      { at: movement.dateOut, title: "Issued", detail: `${movement.borrower} · ${movement.office} · due ${movement.dateDue}` },
+      ...(movement.dateIn ? [{ at: movement.dateIn, title: "Returned", detail: `${movement.returnerName ?? movement.borrower} · received by ${movement.receiverName ?? "Registry"}` }] : []),
       ...(movement.reminderHistory ?? []).map((reminder) => ({ at: reminder.sentAt, title: "Return reminder sent", detail: `Email reminder recorded by ${reminder.sentBy}.` })),
     ]),
   ].filter((entry) => Number.isFinite(new Date(entry.at).getTime())).sort((a, b) => new Date(b.at).getTime() - new Date(a.at).getTime()) : [];
@@ -159,7 +193,7 @@ export function FilesPage() {
         <label>Qualification level<select value={level} onChange={(event) => { const nextLevel = event.target.value as QualificationLevel; setLevel(nextLevel); const nextProgrammes = programmesFor(school, nextLevel); if (!nextProgrammes.some((item) => item.code === programme)) setProgramme(nextProgrammes[0]?.code ?? ""); }}>{levels.map((value) => <option key={value} value={value}>{QUALIFICATION_LABELS[value]}</option>)}</select></label>
         <label>Admission year<input required inputMode="numeric" pattern="[0-9]{4}" value={year} onChange={(event) => setYear(event.target.value)} /></label>
         <label>School<select value={school} onChange={(event) => { const nextSchool = event.target.value; setSchool(nextSchool); const nextProgrammes = programmesFor(nextSchool, level); if (!nextProgrammes.some((item) => item.code === programme)) setProgramme(nextProgrammes[0]?.code ?? ""); }}>{SCHOOL_CATALOG.map(({ code, name }) => <option key={code} value={code}>{name}</option>)}</select></label>
-        <label>Intake<select value={intakeTerm} onChange={(event) => setIntakeTerm(event.target.value)}><option value="JAN-APR">January â€“ April</option><option value="MAY-AUG">May â€“ August</option><option value="SEP-DEC">September â€“ December</option></select><small className="field-hint">{intake}{" Â· "}follows the admission year</small></label>
+        <label>Intake<select value={intakeTerm} onChange={(event) => setIntakeTerm(event.target.value)}><option value="JAN-APR">January – April</option><option value="MAY-AUG">May – August</option><option value="SEP-DEC">September – December</option></select><small className="field-hint">{intake}{" · "}follows the admission year</small></label>
       </div>
       <p className="generated-code">A permanent file ID and barcode are assigned when saved.</p>
       {formError && <p className="inline-error" role="alert">{formError}</p>}
@@ -172,7 +206,7 @@ export function FilesPage() {
       <label className="filter-label">File status<select value={status} onChange={(event) => { setStatus(event.target.value); const next = new URLSearchParams(query); if (event.target.value) next.set("status", event.target.value); else next.delete("status"); setQuery(next, { replace: true }); }}><option value="">All statuses</option>{fileStatuses.map((item) => <option key={item}>{item}</option>)}</select></label>
       <label className="filter-label">Completeness<select value={completeness} onChange={(event) => { setCompleteness(event.target.value); const next = new URLSearchParams(query); if (event.target.value) next.set("completeness", event.target.value); else next.delete("completeness"); setQuery(next, { replace: true }); }}><option value="">All</option><option value="COMPLETE">Complete</option><option value="INCOMPLETE">Incomplete</option></select></label>
       <label className="filter-label">School<select value={schoolFilter} onChange={(event) => { setSchoolFilter(event.target.value); setProgrammeFilter(""); }}><option value="">All schools</option>{SCHOOL_CATALOG.map(({ code, name }) => <option key={code} value={code}>{name}</option>)}</select></label>
-      <label className="filter-label">Programme<select value={programmeFilter} onChange={(event) => setProgrammeFilter(event.target.value)}><option value="">All programmes</option>{programmes.map((item) => <option key={item.code} value={item.code}>{item.name} Â· {SCHOOL_CATALOG.find((schoolItem) => schoolItem.code === item.school)?.shortName} Â· {QUALIFICATION_LABELS[item.qualification]}</option>)}</select></label>
+      <label className="filter-label">Programme<select value={programmeFilter} onChange={(event) => setProgrammeFilter(event.target.value)}><option value="">All programmes</option>{programmes.map((item) => <option key={item.code} value={item.code}>{item.name} · {SCHOOL_CATALOG.find((schoolItem) => schoolItem.code === item.school)?.shortName} · {QUALIFICATION_LABELS[item.qualification]}</option>)}</select></label>
       <label className="filter-label">Qualification<select value={levelFilter} onChange={(event) => { setLevelFilter(event.target.value); setProgrammeFilter(""); }}><option value="">All qualifications</option>{levels.map((value) => <option key={value} value={value}>{QUALIFICATION_LABELS[value]}</option>)}</select></label>
     </div>
 
@@ -183,13 +217,19 @@ export function FilesPage() {
 
     {selected && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) closeFileDetails(); }}>
       <section className="registry-modal" role="dialog" aria-modal="true" aria-labelledby="file-detail-title">
-        <button className="modal-close" type="button" aria-label="Close" onClick={closeFileDetails}>Ã—</button>
+        <button className="modal-close" type="button" aria-label="Close" onClick={closeFileDetails}>×</button>
         <h2 id="file-detail-title">{selected.fileNo}</h2>
         <dl className="detail-grid"><dt>Student</dt><dd>{selected.studentName}</dd><dt>Current registration</dt><dd>{selected.admissionNo}</dd><dt>Student ID</dt><dd>{selected.studentId}</dd><dt>School</dt><dd>{SCHOOL_CATALOG.find((item) => item.code === selected.school)?.name ?? selected.school}</dd><dt>Programme / level / intake</dt><dd>{programmeLabel(selected.programme)} / {QUALIFICATION_LABELS[selected.level ?? "Bachelor"]} / {selected.intake}</dd><dt>File status</dt><dd>{selected.fileStatus}</dd>{canViewStudentStatus && <><dt>Academic status</dt><dd>{selected.studentStatus}</dd></>}<dt>Completeness</dt><dd>{selected.completeness}</dd><dt>Location</dt><dd>{selected.location || "Unassigned"}</dd><dt>Scan status</dt><dd>{selected.scanStatus}</dd></dl>
         <section className="condition-panel"><h3>Physical condition</h3><p>Current: <strong>{selected.conditionStatus ?? (selected.fileStatus === "MISSING" ? "MISSING" : selected.completeness === "INCOMPLETE" ? "INCOMPLETE" : "GOOD")}</strong>{selected.conditionCheckedAt ? ` · checked ${new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(new Date(selected.conditionCheckedAt))}` : ""}</p>{selected.conditionNote && <p>{selected.conditionNote}</p>}<label>Condition<select defaultValue={selected.conditionStatus ?? (selected.fileStatus === "MISSING" ? "MISSING" : selected.completeness === "INCOMPLETE" ? "INCOMPLETE" : "GOOD")} disabled={!canWrite || selected.fileStatus === "OUT"} onChange={(event) => { setConditionMessage(""); saveCondition(event.target.value as FileCondition); }}><option value="GOOD">Good</option><option value="INCOMPLETE">Incomplete</option><option value="DAMAGED">Damaged</option><option value="MISSING">Missing</option></select></label><label>Condition note<textarea maxLength={500} value={conditionNote} disabled={!canWrite || selected.fileStatus === "OUT"} onChange={(event) => setConditionNote(event.target.value)} placeholder="Required for damage; optional otherwise" /></label>{canWrite && selected.fileStatus !== "OUT" && <button className="secondary-action" type="button" onClick={() => saveCondition(selected.conditionStatus ?? "GOOD")}>Save condition note</button>}{conditionMessage && <p className="inline-success" role="status">{conditionMessage}</p>}</section>
-        <fieldset className="parts-fieldset"><legend>File parts</legend>{fileParts.map(([part, name]) => <label key={part}><input type="checkbox" checked={selected.parts.includes(part)} disabled={!canWrite || selected.fileStatus === "OUT" || selected.fileStatus === "MISSING"} onChange={(event) => updateParts(selected.fileNo, event.target.checked ? [...selected.parts, part] : selected.parts.filter((item) => item !== part))} />{part} Â· {name}</label>)}</fieldset>
+        <fieldset className="parts-fieldset"><legend>File parts</legend>{fileParts.map(([part, name]) => <label key={part}><input type="checkbox" checked={selected.parts.includes(part)} disabled={!canWrite || partsBusy || selected.fileStatus === "OUT" || selected.fileStatus === "MISSING"} onChange={(event) => void changeFilePart(part, event.target.checked)} />{part} · {name}</label>)}</fieldset>{partsMessage && <p className={partsMessage.startsWith("Physical file parts") ? "inline-success" : "inline-error"} role="status">{partsMessage}</p>}
         <section className="file-timeline"><h3>Movement and location history</h3>{selectedTimeline.length ? <ol>{selectedTimeline.map((entry, index) => <li key={`${entry.at}-${entry.title}-${index}`}><strong>{entry.title}</strong><span>{entry.detail}</span><time>{new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(new Date(entry.at))}</time></li>)}</ol> : <p className="empty-state">No movement or location history recorded.</p>}</section>
-        <div className="registry-actions">{permissions.includes("BARCODES_USE") && <><Link className="secondary-action" to={`/app/barcodes?file=${encodeURIComponent(selected.fileNo)}`}>Print file label</Link><Link className="secondary-action" to={`/app/barcodes?file=${encodeURIComponent(selected.fileNo)}&type=location`}>Print location label</Link></>}{permissions.includes("MOVEMENTS_WRITE") && (selected.fileStatus === "ACTIVE" || selected.fileStatus === "INCOMPLETE") && <Link className="primary-action" to={`/app/movements?file=${encodeURIComponent(selected.fileNo)}#issue-file`}>Issue file</Link>}</div>
+        <div className="registry-actions">
+          {permissions.includes("LOCATIONS_READ") && <Link className="secondary-action" to={`/app/locations?file=${encodeURIComponent(selected.fileNo)}`}>Open physical location</Link>}
+          {permissions.includes("ARCHIVE_READ") && <Link className="secondary-action" to={`/app/archive?file=${encodeURIComponent(selected.fileNo)}`}>Open softcopy archive</Link>}
+          {permissions.includes("MOVEMENTS_READ") && <Link className="secondary-action" to={`/app/movements?file=${encodeURIComponent(selected.fileNo)}`}>View file movements</Link>}
+          {permissions.includes("BARCODES_USE") && <><Link className="secondary-action" to={`/app/barcodes?file=${encodeURIComponent(selected.fileNo)}`}>Print file label</Link><Link className="secondary-action" to={`/app/barcodes?file=${encodeURIComponent(selected.fileNo)}&type=location`}>Print location label</Link></>}
+          {permissions.includes("MOVEMENTS_WRITE") && (selected.fileStatus === "ACTIVE" || selected.fileStatus === "INCOMPLETE") && <Link className="primary-action" to={`/app/movements?file=${encodeURIComponent(selected.fileNo)}#issue-file`}>Issue file</Link>}
+        </div>
       </section>
     </div>}
   </section>;

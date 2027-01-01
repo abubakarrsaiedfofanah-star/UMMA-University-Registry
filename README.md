@@ -1,5 +1,9 @@
 # UMMA University Registry Management System
 
+**Live website:** [Open the UMMA University Registry](https://abubakarrsaiedfofanah-star.github.io/UMMA-University-Registry/)
+
+**Staff portal:** [Open Registry staff sign-in](https://abubakarrsaiedfofanah-star.github.io/UMMA-University-Registry/app)
+
 A modular starter scaffold for an internal Registry web platform, public Registry website,
 and a future React Native mobile application.
 

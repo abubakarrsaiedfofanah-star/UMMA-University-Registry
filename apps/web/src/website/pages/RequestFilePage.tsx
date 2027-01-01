@@ -1,4 +1,4 @@
-﻿import { useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import { ArrowLeft, ArrowRight } from "lucide-react";
 import { Link } from "react-router-dom";
 import { useRegistryDemo } from "../../application/shared/RegistryDemoContext";
@@ -41,7 +41,7 @@ export function RequestFilePage() {
       <label className="delegate-checkbox whatsapp-opt-in"><input type="checkbox" checked={whatsappOptIn} onChange={(event) => setWhatsappOptIn(event.target.checked)} /> I agree to receive Registry request status and access-code messages at this WhatsApp number</label>
       <label className="request-purpose-label">Reason for request<textarea required maxLength={1200} rows={4} value={purpose} onChange={(event) => setPurpose(event.target.value)} /></label>
       <label className="delegate-checkbox"><input type="checkbox" checked={delegateCollecting} onChange={(event) => { setDelegateCollecting(event.target.checked); if (!event.target.checked) { setDelegateName(""); setDelegateEmail(""); } }} /> I authorise someone else to collect this file</label>
-      {delegateCollecting && <div className="form-grid"><label>Collectorâ€™s full name<input required maxLength={120} autoComplete="name" value={delegateName} onChange={(event) => setDelegateName(event.target.value)} /></label><label>Collector email (optional)<input type="email" maxLength={254} autoComplete="email" value={delegateEmail} onChange={(event) => setDelegateEmail(event.target.value)} /></label></div>}
+      {delegateCollecting && <div className="form-grid"><label>Collector’s full name<input required maxLength={120} autoComplete="name" value={delegateName} onChange={(event) => setDelegateName(event.target.value)} /></label><label>Collector email (optional)<input type="email" maxLength={254} autoComplete="email" value={delegateEmail} onChange={(event) => setDelegateEmail(event.target.value)} /></label></div>}
       {requestId && <div className="request-confirmation request-private-credentials" role="status"><strong>Request received. Save your reference.</strong><span>Request reference</span><code>{requestId}</code><p>Registry will review your request. If approved, the one-time signing link will be sent using your selected contact channel. Keep this reference for Registry follow-up.</p></div>}
       {requestError && <p className="request-confirmation" role="alert">{requestError}</p>}
       {!LOCAL_DEMO_ENABLED && <p className="request-confirmation" role="status">Online request delivery is not configured yet.</p>}

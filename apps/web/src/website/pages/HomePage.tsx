@@ -4,12 +4,13 @@ import { Link } from "react-router-dom";
 import { universityAddress, universityContacts, universityPrinciples, universityServices } from "./publicInfo";
 import "./WebsitePages.css";
 
+const mediaAsset = (name: string) => `${import.meta.env.BASE_URL}media/${name}`;
 const schools = [
-  { title: "Business and Technology", icon: Building2, photo: "/media/umma-school-business.webp" },
-  { title: "Education and Social Sciences", icon: BookOpen, photo: "/media/umma-school-education.webp" },
-  { title: "Nursing", icon: HeartPulse, photo: "/media/umma-school-nursing.webp" },
-  { title: "Law", icon: Scale, photo: "/media/umma-school-law.jpg" },
-  { title: "Sharia", icon: Landmark, photo: "/media/umma-school-sharia.webp" },
+  { title: "Business and Technology", icon: Building2, photo: mediaAsset("umma-school-business.webp") },
+  { title: "Education and Social Sciences", icon: BookOpen, photo: mediaAsset("umma-school-education.webp") },
+  { title: "Nursing", icon: HeartPulse, photo: mediaAsset("umma-school-nursing.webp") },
+  { title: "Law", icon: Scale, photo: mediaAsset("umma-school-law.jpg") },
+  { title: "Sharia", icon: Landmark, photo: mediaAsset("umma-school-sharia.webp") },
 ];
 
 export function HomePage() {
@@ -74,7 +75,7 @@ export function HomePage() {
     </section>
 
     <section className="home-about home-section public-reveal" id="about" aria-labelledby="about-title">
-      <div className="about-mark" aria-hidden="true"><img src="/umma-mark.svg" alt="" /></div>
+      <div className="about-mark" aria-hidden="true"><img src={`${import.meta.env.BASE_URL}umma-mark.svg`} alt="" /></div>
       <div className="about-copy"><span className="home-eyebrow">ABOUT UMMA</span><h2 id="about-title">Fostering knowledge and innovation.</h2><p>Umma University is an Islamic faith-based institution of higher learning. Its education brings Islamic moral principles together with scientific, technological and innovative learning.</p><a href="https://umma.ac.ke/about-umma-university/" target="_blank" rel="noreferrer" className="text-link">Official University profile <ArrowUpRight size={17} /></a></div>
       <div className="about-values">{universityPrinciples.map(({ title, text }, index) => <div key={title}><span>0{index + 1}</span><strong>{title}</strong><p>{text}</p></div>)}</div>
     </section>

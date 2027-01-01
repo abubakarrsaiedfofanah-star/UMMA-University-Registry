@@ -7,9 +7,9 @@ export const universityPrinciples = [
 ];
 
 export const universityServices = [
-  { title: "Programmes and admissions", text: "Explore Umma University programmes and application information.", href: "https://umma.ac.ke/programme-portfolio/", action: "View programmes", icon: GraduationCap, photo: "/media/umma-campus-courtyard.jpg", photoAlt: "Umma University campus courtyard" },
-  { title: "Library and research support", text: "Access library borrowing, digital learning resources and research assistance.", href: "https://library.umma.ac.ke/services/", action: "Explore library services", icon: BookOpen, photo: "/media/umma-library-reading.jpg", photoAlt: "Students reading in the Umma University Library" },
-  { title: "Student financial aid", text: "Learn about scholarships, bursaries and interest-free study loans through UU-SSP.", href: "https://umma.ac.ke/financial-aid/", action: "View financial aid", icon: HeartHandshake, photo: "/media/umma-student-life.webp", photoAlt: "Umma University students meeting on campus" },
+  { title: "Programmes and admissions", text: "Explore Umma University programmes and application information.", href: "https://umma.ac.ke/programme-portfolio/", action: "View programmes", icon: GraduationCap, photo: `${import.meta.env.BASE_URL}media/umma-campus-courtyard.jpg`, photoAlt: "Umma University campus courtyard" },
+  { title: "Library and research support", text: "Access library borrowing, digital learning resources and research assistance.", href: "https://library.umma.ac.ke/services/", action: "Explore library services", icon: BookOpen, photo: `${import.meta.env.BASE_URL}media/umma-library-reading.jpg`, photoAlt: "Students reading in the Umma University Library" },
+  { title: "Student financial aid", text: "Learn about scholarships, bursaries and interest-free study loans through UU-SSP.", href: "https://umma.ac.ke/financial-aid/", action: "View financial aid", icon: HeartHandshake, photo: `${import.meta.env.BASE_URL}media/umma-student-life.webp`, photoAlt: "Umma University students meeting on campus" },
 ];
 
 export const universityContacts = [

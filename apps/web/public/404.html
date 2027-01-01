@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Opening UMMA Registry</title>
+    <script>
+      const base = "/UMMA-University-Registry/";
+      const path = window.location.pathname.startsWith(base) ? window.location.pathname.slice(base.length) : "";
+      const redirect = `${path}${window.location.search}${window.location.hash}`;
+      window.location.replace(`${base}?p=${encodeURIComponent(redirect)}`);
+    </script>
+  </head>
+  <body><p>Opening UMMA University Registry…</p></body>
+</html>
