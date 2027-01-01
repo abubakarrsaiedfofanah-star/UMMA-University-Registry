@@ -13,6 +13,16 @@
     <link rel="apple-touch-icon" sizes="192x192" href="%BASE_URL%pwa-icon-192.png" />
     <meta name="application-name" content="UMMA Registry" />
     <title>UMMA University | Registry</title>
+    <script>
+      const base = "%BASE_URL%";
+      const requestedRoute = new URLSearchParams(window.location.search).get("p");
+      if (requestedRoute !== null) {
+        const target = new URL(requestedRoute, `${window.location.origin}${base}`);
+        if (target.origin === window.location.origin && target.pathname.startsWith(base)) {
+          window.history.replaceState(null, "", `${target.pathname}${target.search}${target.hash}`);
+        }
+      }
+    </script>
   </head>
   <body>
     <div id="root"></div>
