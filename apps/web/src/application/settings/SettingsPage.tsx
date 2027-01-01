@@ -55,9 +55,12 @@ export function SettingsPage() {
   const verifyInput = useRef<HTMLInputElement>(null);
   const [copied, setCopied] = useState("");
   const [colours, setColours] = useState(initialColours);
+  const [savedColours, setSavedColours] = useState(initialColours);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
-  const [backendCheck, setBackendCheck] = useState<{ state: "idle" | "checking" | "connected" | "signed-out" | "unavailable" | "error"; detail: string }>({ state: "idle", detail: "Connection has not been checked in this session." });
+  const [backendCheck, setBackendCheck] = useState<{ state: "idle" | "checking" | "connected" | "signed-out" | "unavailable" | "error"; detail: string }>(() => isDemo
+    ? { state: "unavailable", detail: "Connection checks are disabled in local demo mode." }
+    : { state: "idle", detail: supabase ? "Connection has not been checked in this session." : "Database connection is not configured." });
   const [mfaStatus, setMfaStatus] = useState("Checking sign-in protection…");
   const [mfaFactors, setMfaFactors] = useState<{ id: string; friendly_name?: string; status: string; factor_type: string }[]>([]);
   const [mfaSetup, setMfaSetup] = useState<{ id: string; qrCode: string; secret: string } | null>(null);
@@ -76,6 +79,7 @@ export function SettingsPage() {
   const [backupPasswordConfirm, setBackupPasswordConfirm] = useState("");
   const [restoreFile, setRestoreFile] = useState<File | null>(null);
   const [activeSection, setActiveSection] = useState<SettingsSection>("system");
+  const hasUnsavedColours = schools.some(([code]) => colours[code] !== savedColours[code]);
   const filteredAudit = useMemo(() => auditRows.filter((row) => {
     const date = row.created_at.slice(0, 10);
     return (!auditFrom || date >= auditFrom) && (!auditTo || date <= auditTo);
@@ -106,14 +110,20 @@ export function SettingsPage() {
       if (isDemo) {
         try {
           const saved = localStorage.getItem("umma-registry-demo-folder-colours");
-          if (saved && live) setColours({ ...initialColours, ...JSON.parse(saved) as Record<string, string> });
+          if (saved && live) {
+            const loadedColours = { ...initialColours, ...JSON.parse(saved) as Record<string, string> };
+            setColours(loadedColours);
+            setSavedColours(loadedColours);
+          }
         } catch { /* Ignore invalid local demo preferences. */ }
       } else if (supabase) {
         const [{ data, error }, { data: auditData }] = await Promise.all([supabase.rpc("get_registry_settings"), supabase.rpc("get_registry_audit", { p_limit: 100 })]);
         if (!live) return;
         if (error) setMessage("Settings could not be loaded. Confirm the access migration has been applied.");
         else if (data && typeof data === "object" && "folder_colours" in data) {
-          setColours({ ...initialColours, ...(data as { folder_colours: Record<string, string> }).folder_colours });
+          const loadedColours = { ...initialColours, ...(data as { folder_colours: Record<string, string> }).folder_colours };
+          setColours(loadedColours);
+          setSavedColours(loadedColours);
         }
         if (Array.isArray(auditData)) setAuditRows(auditData as typeof auditRows);
       }
@@ -236,12 +246,14 @@ export function SettingsPage() {
     try {
       if (isDemo) {
         localStorage.setItem("umma-registry-demo-folder-colours", JSON.stringify(colours));
+        setSavedColours(colours);
         setMessage("Saved for this demo browser.");
       } else if (!supabase) {
         setMessage("Connect the registry database to save settings.");
       } else {
         const { error } = await supabase.rpc("save_registry_setting", { p_key: "folder_colours", p_value: colours });
-        setMessage(error ? "Save failed. Your changes were not applied." : "Folder colours saved.");
+        if (error) setMessage("Save failed. Your changes were not applied.");
+        else { setSavedColours(colours); setMessage("Folder colours saved."); }
       }
     } catch {
       setMessage("Settings could not be saved. Check browser storage or the database connection and try again.");
@@ -321,9 +333,9 @@ export function SettingsPage() {
     <section className="settings-group" id="settings-system" role="tabpanel" tabIndex={0} aria-labelledby="settings-tab-system" hidden={activeSection !== "system"}><header><span>01</span><div><h2 id="settings-system-title">System and service</h2><p>Check the shared service state and adjust registry-wide folder references.</p></div></header>
     <section className="role-panel connection-readiness" aria-labelledby="connection-title"><h2 id="connection-title">Backend connection</h2>{isDemo ? <p className="inline-error">Demo data is stored in this browser. It is not shared, scheduled, or approved for real student records.</p> : supabase ? <p className="inline-error">Supabase client configuration is present. This does not mean Registry records are connected: student, file, location, borrowing, and request workflows still require reviewed server-side operations.</p> : <p className="inline-error">No Supabase project is configured. The secure shared Registry database is unavailable.</p>}<div className="backend-check-row"><button className="secondary-action" type="button" onClick={() => void checkBackendConnection()} disabled={backendCheck.state === "checking" || isDemo}>{backendCheck.state === "checking" ? "Checking…" : "Test secure connection"}</button><p className={`backend-check-result backend-check-${backendCheck.state}`} role="status" aria-live="polite">{backendCheck.detail}</p></div><ul className="readiness-list"><li>Student exports have a separate role permission; audit records are append-only in the database migration.</li><li>Core Registry tables remain locked from direct browser access until reviewed server-side operations are installed.</li><li>Public borrower signing and WhatsApp delivery need a server-side, expiring-token flow and a configured delivery provider.</li><li>Production backup scheduling and restore testing must be configured in the university database project.</li><li>Do not set a deletion period for student records, signatures or audit events until the University approves a retention schedule. Automatic deletion is not configured.</li></ul></section>
     <section className="registry-form settings-panel" aria-labelledby="colour-title">
-      <div><h2 id="colour-title">Folder colours</h2><p className="generated-code">Choose the reference colour for each school folder. Admin-account changes are logged.</p></div>
-      <div className="settings-colours">{schools.map(([code, name]) => <label key={code}>{name}<select value={colours[code]} onChange={(event) => setColours((current) => ({ ...current, [code]: event.target.value }))}>{palette.map((colour) => <option key={colour}>{colour}</option>)}</select></label>)}</div>
-      <div className="registry-actions"><button className="primary-action" type="button" onClick={() => void saveColours()} disabled={saving}>{saving ? "Saving…" : "Save folder colours"}</button></div>
+      <div className="settings-colour-heading"><div><h2 id="colour-title">Folder colours</h2><p className="generated-code">Choose the reference colour for each school folder. Admin-account changes are logged.</p></div><span className={`settings-save-state ${hasUnsavedColours ? "is-dirty" : "is-saved"}`} role="status">{hasUnsavedColours ? "Unsaved changes" : "All changes saved"}</span></div>
+      <div className="settings-colours">{schools.map(([code, name]) => <label key={code}>{name}<span className="settings-colour-select"><span className={`settings-colour-dot colour-${colours[code].toLowerCase()}`} aria-hidden="true" /><select value={colours[code]} onChange={(event) => setColours((current) => ({ ...current, [code]: event.target.value }))} aria-label={`${name} folder colour`}>{palette.map((colour) => <option key={colour}>{colour}</option>)}</select></span></label>)}</div>
+      <div className="registry-actions"><button className="primary-action" type="button" onClick={() => void saveColours()} disabled={!hasUnsavedColours || saving || (!isDemo && !supabase)}>{saving ? "Saving…" : "Save folder colours"}</button><button className="secondary-action" type="button" onClick={() => { setColours(savedColours); setMessage(""); }} disabled={!hasUnsavedColours || saving}>Discard changes</button></div>
     </section>
     </section>
     <section className="settings-group" id="settings-files" role="tabpanel" tabIndex={0} aria-labelledby="settings-tab-files" hidden={activeSection !== "files"}><header><span>02</span><div><h2 id="settings-files-title">File workflow</h2><p>Keep shelf locations, circulation and linked PDFs connected to the same file record.</p></div></header><section className="role-panel record-workflow-settings" aria-labelledby="record-workflow-title"><div><h3 id="record-workflow-title">Physical and digital files</h3><p>Moving a folder updates its current shelf position without creating a second digital record. Files on loan or marked missing must be reconciled before moving.</p></div><nav aria-label="Registry file workflow">{permissions.includes("LOCATIONS_READ") && <Link className="secondary-action" to="/app/locations">Manage locations</Link>}{permissions.includes("MOVEMENTS_READ") && <Link className="secondary-action" to="/app/movements">Review movements</Link>}{permissions.includes("ARCHIVE_READ") && <Link className="secondary-action" to="/app/archive">Open softcopies</Link>}</nav></section></section>
