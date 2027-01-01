@@ -31,6 +31,7 @@ jobs:
         run: npm run build --workspace @umma/web
         env:
           VITE_BASE_PATH: /UMMA-University-Registry/
+          VITE_ENABLE_LOCAL_DEMO: "true"
       - name: Upload web build
         uses: actions/upload-pages-artifact@v3
         with:
